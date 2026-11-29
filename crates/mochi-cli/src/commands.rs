@@ -50,7 +50,8 @@ use mochi_core::storage::os::{
 };
 use mochi_core::timestamp::Timestamp;
 use mochi_core::verify::{
-    judge_freshness_of, parse_commit_id, verify, FreshnessAnchor, FreshnessJudgement, VerifyOptions,
+    judge_freshness_of, parse_commit_id, verify, verify_commit, CommitSelector, FreshnessAnchor,
+    FreshnessJudgement, ScopedVerification, VerifyOptions,
 };
 use mochi_core::{ErrorCode, MochiError, Result};
 use mochi_format::digest::FileContentHash;
@@ -361,6 +362,7 @@ const SCHEMA_PLAN_SAVED: &str = "mochi-cli-plan-saved-v1";
 const SCHEMA_FIND: &str = "mochi-cli-find-v1";
 const SCHEMA_FIND_V2: &str = "mochi-cli-find-v2";
 const SCHEMA_COMMENT: &str = "mochi-cli-comment-v1";
+const SCHEMA_VERIFY_COMMIT: &str = "mochi-cli-verify-commit-v1";
 
 fn findings_json(f: &[Finding]) -> Value {
     serde_json::to_value(f).unwrap_or(Value::Null)
@@ -2168,6 +2170,127 @@ pub fn verify_cmd(env: &mut Env<'_>, a: &VerifyArgs, deep: bool) -> Result<u8> {
         print_report(env, command, &v.report);
     }
     Ok(v.report.exit_code)
+}
+
+/// `--commit SEQ|COMMIT_ID`: a sequence number (decimal) or a commit ID
+/// (64 hex digits).
+fn parse_commit_selector(s: &str) -> Result<CommitSelector> {
+    if s.len() == 64 {
+        return parse_commit_id(s).map(CommitSelector::Id);
+    }
+    s.parse::<u64>().map(CommitSelector::Seq).map_err(|_| {
+        invalid(format!(
+            "--commit {s:?}: expected a sequence number or a commit ID (64 hex digits)"
+        ))
+    })
+}
+
+fn status_word(s: Status) -> String {
+    serde_json::to_value(s)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+fn verified_head_json(h: Option<mochi_core::verify::VerifiedHead>) -> Value {
+    h.map_or(
+        Value::Null,
+        |h| json!({"seq": h.seq, "commit_id": h.commit_id.to_hex()}),
+    )
+}
+
+/// `mochi verify ARCHIVE --commit SEQ|COMMIT_ID`: verify only that commit
+/// (`mochi_core::verify::verify_commit`). Its result is about that commit,
+/// never the archive: no report-v1, no health evidence, no anchor update.
+pub fn verify_commit_cmd(env: &mut Env<'_>, a: &VerifyArgs, commit: &str) -> Result<u8> {
+    let which = parse_commit_selector(commit)?;
+    // Its new objects cannot be decoded without the key: ask for it first.
+    env.unlock(&a.archive, Need::Required)?;
+    let src = open_archive(&a.archive)?;
+    let (progress, cancel) = job();
+    let ctx = JobContext {
+        progress: &progress,
+        cancel: &cancel,
+    };
+    let v = verify_commit(&src, &env.read, which, &ctx)?;
+    let code = v.exit_code();
+    if env.json {
+        let value = verify_commit_json(&v, code)?;
+        env.emit_tagged(SCHEMA_VERIFY_COMMIT, value);
+    } else {
+        print_verify_commit(env, &v, which, code);
+    }
+    Ok(code)
+}
+
+fn verify_commit_json(v: &ScopedVerification, code: u8) -> Result<Value> {
+    let ser = |e: serde_json::Error| {
+        MochiError::new(ErrorCode::IoError, format!("rendering the result: {e}"))
+    };
+    Ok(json!({
+        "command": "verify",
+        "archive_id": v.head.map(|h| h.archive_id.to_hex()),
+        "head": verified_head_json(v.head),
+        "commit": verified_head_json(v.commit),
+        "scope_status": v.scope_status(),
+        "chain": v.chain,
+        "new_objects": v.new_objects,
+        "whole_archive": v.whole_archive,
+        "coverage": {
+            "objects_expected": v.objects_expected,
+            "objects_checked": v.objects_checked,
+            "bytes_expected": v.bytes_expected,
+            "bytes_checked": v.bytes_checked,
+        },
+        "findings": serde_json::to_value(&v.findings).map_err(ser)?,
+        "not_checked": serde_json::to_value(&v.not_checked).map_err(ser)?,
+        "operational_error": v.operational_error,
+        "exit_code": code,
+    }))
+}
+
+fn print_verify_commit(env: &mut Env<'_>, v: &ScopedVerification, which: CommitSelector, code: u8) {
+    // `commit` is `None` only when the history could not be walked.
+    let scope = match v.commit {
+        Some(c) => format!("commit {}", c.seq),
+        None => format!("the commit with {which}"),
+    };
+    env.line(format!("verify: {scope} only"));
+    if let Some(h) = v.head {
+        env.line(format!("archive   {}", h.archive_id.to_hex()));
+    }
+    if let Some(c) = v.commit {
+        env.line(format!("commit    {} {}", c.seq, c.commit_id.to_hex()));
+    }
+    if let Some(h) = v.head {
+        env.line(format!("head      {} {}", h.seq, h.commit_id.to_hex()));
+    }
+    for (name, s) in [
+        ("in history", v.chain),
+        ("new objects", v.new_objects),
+        ("whole archive", v.whole_archive),
+    ] {
+        env.line(format!("  {name:<22}{}", status_word(s)));
+    }
+    env.line(format!(
+        "data objects introduced: {} of {} checked ({} of {} stored bytes)",
+        v.objects_checked, v.objects_expected, v.bytes_checked, v.bytes_expected
+    ));
+    if !v.findings.is_empty() {
+        env.line("findings:");
+        print_findings(env, &v.findings);
+    }
+    for s in &v.not_checked {
+        env.line(format!("not checked: {} ({})", s.item, s.reason));
+    }
+    env.line(format!(
+        "result: {} for {scope} only (exit {code})",
+        status_word(v.scope_status())
+    ));
+    env.line(
+        "this says nothing about the rest of the archive: run `mochi verify ARCHIVE` to check \
+         all of it",
+    );
 }
 
 /// `mochi health` (spec §20, §21, §23.2; plan K5): what this machine has

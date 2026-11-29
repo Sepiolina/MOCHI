@@ -255,7 +255,10 @@ where
         Command::Gc(GcCommand::Apply(a)) => commands::gc_apply(&mut env, a),
         Command::Repair(RepairCommand::Plan(a)) => commands::repair_plan(&mut env, a),
         Command::Repair(RepairCommand::Apply(a)) => commands::repair_apply(&mut env, a),
-        Command::Verify(a) => commands::verify_cmd(&mut env, a, false),
+        Command::Verify(a) => match &a.commit {
+            Some(c) => commands::verify_commit_cmd(&mut env, &a.common, c),
+            None => commands::verify_cmd(&mut env, &a.common, false),
+        },
         Command::Fsck(a) => commands::verify_cmd(&mut env, a, true),
         Command::RestoreTest(a) => commands::restore_test(&mut env, a),
         other => Err(error_for(other)),

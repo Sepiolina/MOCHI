@@ -114,6 +114,7 @@ fn every_command_but_migrate_refuses_a_draft_2_archive_naming_the_draft() {
         let new = s(&tmp.path().join("new.mochi"));
         for cmd in [
             vec!["verify", &a],
+            vec!["verify", &a, "--commit", "0"],
             vec!["fsck", &a],
             vec!["list", &a],
             vec!["get", &a, "--stdout", "d/b"],
@@ -183,7 +184,12 @@ fn older_drafts_are_refused_without_the_migrate_hint() {
         tmp.path(),
         &repo().join("fixtures/golden/b2/reject-archive-draft-1.mochi"),
     ));
-    for cmd in [vec!["verify", &a], vec!["list", &a], vec!["fsck", &a]] {
+    for cmd in [
+        vec!["verify", &a],
+        vec!["verify", &a, "--commit", "0"],
+        vec!["list", &a],
+        vec!["fsck", &a],
+    ] {
         let o = mochi(&cmd);
         assert_eq!(o.code, exit::UNSUPPORTED, "{cmd:?}: {}", o.all());
         assert!(o.all().contains("draft 1"), "{cmd:?}: {}", o.all());

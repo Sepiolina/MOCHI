@@ -51,6 +51,7 @@ holds the shared definitions.
 | `cli-find.schema.json` | `find` | `find_cmd` | `schema: "mochi-cli-find-v1"` | frozen when written (B.2.18, 2026-10-24) |
 | `cli-comment.schema.json` | `comment` | `comment_cmd` | `schema: "mochi-cli-comment-v1"` | frozen when written (B.2.19, 2026-11-14) |
 | `cli-find-v2.schema.json` | `find` with `--name`, `--names-from` or an option | `find_v2` | `schema: "mochi-cli-find-v2"` | frozen when written (B.2.21, 2026-11-17) |
+| `cli-verify-commit.schema.json` | `verify --commit` | `verify_commit_cmd` | `schema: "mochi-cli-verify-commit-v1"` | frozen when written (B.2.24, 2026-11-28) |
 
 **Frozen** means R7's rule applies: adding an error code is allowed (it appends to
 `error-code` in `common.schema.json`); any other change is a new identifier (a new
@@ -73,6 +74,10 @@ changes, and its JSON is unchanged.
 (spec Annex B.2.21, D31, 2026-11-17) says which names each hit matched and what each name
 found; it carries `mochi-cli-find-v2` and was frozen as it was written. The plain
 `mochi find PATTERN FOLDER...` form still writes `mochi-cli-find-v1`, unchanged.
+`cli-verify-commit.schema.json` is the sixteenth: `mochi verify --commit` (spec Annex B.2.24,
+D34, 2026-11-28) checks one commit only and says so (`whole_archive` is always `UNKNOWN`);
+it carries `mochi-cli-verify-commit-v1` and was frozen as it was written. Plain
+`mochi verify` still writes report-v1, unchanged.
 
 A consumer that validates an output should use the schema of the tool version that
 wrote it (`tool.version` in a report): a newer tool may emit an error code an older

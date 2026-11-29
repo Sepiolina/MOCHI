@@ -437,6 +437,24 @@ pub struct VerifyArgs {
     pub ask_passphrase: bool,
 }
 
+#[derive(Debug, Args)]
+pub struct VerifyCommandArgs {
+    #[command(flatten)]
+    pub common: VerifyArgs,
+    /// Verify only this commit (a sequence number, as `snapshot list` shows,
+    /// or a commit ID, 64 hex digits): it is in the head's history, it opens
+    /// at its own footer, and every data object it introduces is located,
+    /// hash-checked and decoded. Nothing else is read, so the result is about
+    /// that commit only, never the whole archive; it records no health
+    /// evidence and does not move the freshness anchor.
+    #[arg(
+        long,
+        value_name = "SEQ|COMMIT_ID",
+        conflicts_with_all = ["level", "expected_head", "require_freshness"]
+    )]
+    pub commit: Option<String>,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum SnapshotCommand {
     /// List the archive's commits, oldest first, with their retention.
@@ -667,7 +685,7 @@ pub enum Command {
     /// snapshot or across snapshots.
     Search(SearchArgs),
     /// Perform read-only verification.
-    Verify(VerifyArgs),
+    Verify(VerifyCommandArgs),
     /// Perform deep read-only consistency analysis.
     Fsck(VerifyArgs),
     /// Summarize local health evidence (runs no check).

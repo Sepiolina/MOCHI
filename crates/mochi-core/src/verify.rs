@@ -90,7 +90,7 @@ mod keyless;
 mod scoped;
 mod tar_stream;
 
-pub use scoped::{verify_commits_since, ScopedVerification};
+pub use scoped::{verify_commit, verify_commits_since, CommitSelector, ScopedVerification};
 
 use mochi_format::codec::Protection;
 use mochi_format::digest::CommitId;

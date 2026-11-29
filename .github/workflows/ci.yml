@@ -248,7 +248,8 @@ jobs:
             libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev \
             webkit2gtk-driver xvfb dbus
       - name: Install tauri-driver
-        run: cargo install tauri-driver --locked
+        # 2.2.0 needs rustc 1.92; the workspace pins 1.91 (rust-toolchain.toml).
+        run: cargo install tauri-driver --version 2.1.0 --locked
       - name: Install msedgedriver matching the runner's WebView2 (Windows)
         if: runner.os == 'Windows'
         shell: bash

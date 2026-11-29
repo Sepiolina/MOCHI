@@ -1,0 +1,233 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mochi.invalid/schemas/json/cli-verify-commit.schema.json",
+  "title": "mochi verify --commit --json",
+  "description": "What `mochi verify ARCHIVE --commit SEQ|COMMIT_ID` writes with --json (mochi_core::verify::verify_commit): a check of exactly one commit, never of the archive. `chain` is PASS when the commit is in the head's parent chain (every link checked); `new_objects` is PASS when the commit opened at its own footer and every data object its delta manifest introduces was located before its commit frame, hash-checked and decoded. `whole_archive` is always UNKNOWN, `not_checked` says what was not read, and the run records no health evidence and moves no freshness anchor. `exit_code` is the scope's (D15 precedence over `chain` and `new_objects`). A commit the history does not contain, or a bad --commit value, is an error line instead (error.schema.json).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "command",
+    "archive_id",
+    "head",
+    "commit",
+    "scope_status",
+    "chain",
+    "new_objects",
+    "whole_archive",
+    "coverage",
+    "findings",
+    "not_checked",
+    "operational_error",
+    "exit_code"
+  ],
+  "properties": {
+    "schema": {
+      "const": "mochi-cli-verify-commit-v1"
+    },
+    "command": {
+      "const": "verify"
+    },
+    "archive_id": {
+      "anyOf": [
+        {
+          "$ref": "common.schema.json#/$defs/hex32"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "head": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "commit_id"
+          ],
+          "properties": {
+            "seq": {
+              "$ref": "common.schema.json#/$defs/seq"
+            },
+            "commit_id": {
+              "$ref": "common.schema.json#/$defs/hex32"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "commit": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "seq",
+            "commit_id"
+          ],
+          "properties": {
+            "seq": {
+              "$ref": "common.schema.json#/$defs/seq"
+            },
+            "commit_id": {
+              "$ref": "common.schema.json#/$defs/hex32"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "scope_status": {
+      "$ref": "common.schema.json#/$defs/status"
+    },
+    "chain": {
+      "$ref": "common.schema.json#/$defs/status"
+    },
+    "new_objects": {
+      "$ref": "common.schema.json#/$defs/status"
+    },
+    "whole_archive": {
+      "const": "UNKNOWN"
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "objects_expected",
+        "objects_checked",
+        "bytes_expected",
+        "bytes_checked"
+      ],
+      "properties": {
+        "objects_expected": {
+          "$ref": "common.schema.json#/$defs/u64"
+        },
+        "objects_checked": {
+          "$ref": "common.schema.json#/$defs/u64"
+        },
+        "bytes_expected": {
+          "$ref": "common.schema.json#/$defs/u64"
+        },
+        "bytes_checked": {
+          "$ref": "common.schema.json#/$defs/u64"
+        }
+      }
+    },
+    "findings": {
+      "$ref": "common.schema.json#/$defs/findings"
+    },
+    "not_checked": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "item",
+          "reason"
+        ],
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "operational_error": {
+      "type": "boolean"
+    },
+    "exit_code": {
+      "$ref": "common.schema.json#/$defs/exit-code"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "scope_status": {
+            "const": "PASS"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exit_code": {
+            "const": 0
+          },
+          "chain": {
+            "const": "PASS"
+          },
+          "new_objects": {
+            "const": "PASS"
+          },
+          "operational_error": {
+            "const": false
+          },
+          "commit": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "exit_code": {
+            "const": 0
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "scope_status": {
+            "const": "PASS"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "scope_status": {
+            "const": "FAIL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "exit_code": {
+            "const": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "operational_error": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "scope_status": {
+            "not": {
+              "const": "PASS"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

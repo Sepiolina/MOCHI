@@ -60,6 +60,7 @@ const SCHEMAS: &[&str] = &[
     "cli-find.schema.json",
     "cli-comment.schema.json",
     "cli-find-v2.schema.json",
+    "cli-verify-commit.schema.json",
 ];
 
 /// The R8 case spec §20.6's example is generated from.
@@ -502,7 +503,7 @@ fn command_output_schemas_require_their_in_band_tag() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 16, "the sixteen command-output schemas");
+    assert_eq!(seen, 17, "the seventeen command-output schemas");
 }
 
 // ---- enumerations ------------------------------------------------------------------
@@ -779,6 +780,10 @@ fn r8_read_only_outputs_validate() {
             ),
             ("cli-dump-index.schema.json", with(&g, &["dump-index", &a])),
             (
+                "cli-verify-commit.schema.json",
+                with(&g, &["verify", &a, "--commit", "0"]),
+            ),
+            (
                 "cli-rekey-list.schema.json",
                 with(&g, &["rekey", &a, "--list"]),
             ),
@@ -867,6 +872,20 @@ impl Area {
 /// One real instance of every schema, from the R8 cases and temporary
 /// archives; the corpus the mutation test works on. Every instance is
 /// validated as it is produced.
+fn evidence_lines(a: &Area) -> usize {
+    fs::read_dir(a.p("state/evidence"))
+        .map(|d| {
+            d.map(|e| {
+                fs::read_to_string(e.unwrap().path())
+                    .unwrap()
+                    .lines()
+                    .count()
+            })
+            .sum()
+        })
+        .unwrap_or(0)
+}
+
 fn corpus() -> Vec<(&'static str, Value)> {
     let a = Area::new();
     let mut out: Vec<(&'static str, Value)> = Vec::new();
@@ -1334,6 +1353,28 @@ fn corpus() -> Vec<(&'static str, Value)> {
     assert_eq!(v["comment"], Value::Null);
     keep("cli-comment.schema.json", v);
 
+    // verify --commit (B.2.24): one commit by sequence and by ID, never an
+    // evidence line (the count below would include it).
+    let evidence_before = evidence_lines(&a);
+    let (code, v) = ok(
+        "cli-verify-commit.schema.json",
+        &a.g(&["verify", &arc, "--commit", "0"]),
+    );
+    assert_eq!((code, &v["scope_status"]), (0, &json!("PASS")));
+    let id = v["commit"]["commit_id"].as_str().unwrap().to_owned();
+    keep("cli-verify-commit.schema.json", v);
+    let (_, v) = ok(
+        "cli-verify-commit.schema.json",
+        &a.g(&["verify", &arc, "--commit", &id]),
+    );
+    assert_eq!(v["commit"]["seq"], 0);
+    keep("cli-verify-commit.schema.json", v);
+    assert_eq!(
+        evidence_lines(&a),
+        evidence_before,
+        "verify --commit records nothing"
+    );
+
     // Evidence lines and the local head history.
     for e in fs::read_dir(a.p("state/evidence")).unwrap() {
         let text = fs::read_to_string(e.unwrap().path()).unwrap();
@@ -1627,6 +1668,34 @@ fn not_complete(v: &Value) -> bool {
 /// pointer, value, why, which instance).
 fn targeted() -> Vec<(&'static str, &'static str, Value, &'static str, Pick)> {
     vec![
+        (
+            "cli-verify-commit.schema.json",
+            "/whole_archive",
+            json!("PASS"),
+            "one commit is never a statement about the whole archive",
+            any,
+        ),
+        (
+            "cli-verify-commit.schema.json",
+            "/scope_status",
+            json!("FAIL"),
+            "a failed scope exits 1, not 0",
+            exits_0,
+        ),
+        (
+            "cli-verify-commit.schema.json",
+            "/new_objects",
+            json!("UNKNOWN"),
+            "a passing scope has every part passing",
+            exits_0,
+        ),
+        (
+            "cli-verify-commit.schema.json",
+            "/not_checked",
+            json!([]),
+            "what was not read is always said",
+            any,
+        ),
         (
             "report-v1.schema.json",
             "/schema_version",

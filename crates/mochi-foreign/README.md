@@ -148,9 +148,9 @@ functions in `mochi_foreign::fuzz`).
 
 * The library's `compress` feature is off, and none of its extract-to-disk
   helpers is used (`ci/check-invariants.sh`). Methods read: COPY, LZMA, LZMA2,
-  PPMd, BZip2, Deflate, BCJ/Delta filters, AES-256. The version is pinned to
-  0.20.x because later releases need a newer compiler than the repository's
-  pinned toolchain (rust 1.91).
+  PPMd, BZip2, Deflate, BCJ/Delta filters, AES-256. It is 0.21.x, the first
+  line with the fix for the security advisory on versions below 0.21.1; it
+  needs rustc 1.93, which is why the toolchain and MSRV are 1.93.
 * A solid block is decoded front to back, so entries come out **by block, not
   in listing order**: `test` collects outcomes and reports them in index
   order; `read_many` delivers in block order. A block with no wanted entry is

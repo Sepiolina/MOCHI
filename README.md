@@ -196,7 +196,7 @@ However, these capabilities have limits:
 
 | Dependency | Version |
 |---|---|
-| Rust | 1.91, pinned by `rust-toolchain.toml` |
+| Rust | 1.93, pinned by `rust-toolchain.toml` |
 | Minimum supported Rust version | 1.89 |
 | Node.js | 22 or newer, desktop application only |
 | pnpm | Required for desktop development |

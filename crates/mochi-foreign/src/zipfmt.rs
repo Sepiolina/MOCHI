@@ -291,6 +291,25 @@ fn is_ae2<V: std::fmt::Debug>(aes: &Option<(AesMode, V)>) -> bool {
 /// message; `tests/zip_fixtures.rs` pins both strings against corrupted
 /// fixtures so a library update that changes them fails loudly.
 fn classify_read_error(e: &io::Error, info: &EntryInfo) -> EntryOutcome {
+    // Since zip 9.9 an unsupported method is found on the first read rather
+    // than when the entry is opened; it is the same per-entry "unsupported"
+    // outcome as at open, not a read error.
+    if e.kind() == io::ErrorKind::Unsupported {
+        match e
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<ZipError>())
+        {
+            Some(ZipError::CompressionMethodNotSupported(c)) => {
+                return EntryOutcome::Unsupported(format!(
+                    "compression method {c} is not supported by this build"
+                ))
+            }
+            Some(ZipError::UnsupportedArchive(m)) => {
+                return EntryOutcome::Unsupported((*m).to_string())
+            }
+            _ => {}
+        }
+    }
     let msg = e.to_string();
     let weak = info.encryption == Encryption::ZipCryptoWeak;
     if msg.contains("Invalid checksum") {

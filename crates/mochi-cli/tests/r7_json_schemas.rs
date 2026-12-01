@@ -2436,10 +2436,11 @@ fn mutated_outputs_fail() {
         else {
             // Only where the platform gives no such instance: a durable
             // directory entry is unconfirmed on Windows (G6 policy B).
-            assert!(
-                cfg!(windows) && why == "unconfirmed without a note",
-                "no {schema} instance for {pointer}"
-            );
+            // (Not `assert!`: off Windows `cfg!(windows)` is a constant, which
+            // clippy's `assertions_on_constants` rejects since Rust 1.93.)
+            if !(cfg!(windows) && why == "unconfirmed without a note") {
+                panic!("no {schema} instance for {pointer}");
+            }
             continue;
         };
         let mut x = base.1.clone();

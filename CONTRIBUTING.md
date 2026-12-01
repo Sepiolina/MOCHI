@@ -19,7 +19,7 @@ states the gap and proposes options.
 
 ## Setting up
 
-- Rust 1.91 (installed automatically from `rust-toolchain.toml`).
+- Rust 1.93 (installed automatically from `rust-toolchain.toml`).
 - For the desktop app: Node 22 or newer and pnpm; on Ubuntu,
   `sudo apt-get install libwebkit2gtk-4.1-dev libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev`.
 - Optional: nightly Rust and `cargo install cargo-fuzz` for fuzzing; Python 3.10+ for

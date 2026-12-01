@@ -39,7 +39,7 @@ flate2 = { version = "1", optional = true }
 # MIT, pure Rust decoder (no C): `.tar.zst`. `hash` is the XXH64 that checks a
 # frame's content checksum; `std` is its io::Read adapter.
 ruzstd = { version = "0.9", default-features = false, features = ["std", "hash"], optional = true }
-sevenz-rust2 = { version = "0.20.2", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd"], optional = true }
+sevenz-rust2 = { version = "0.21.1", default-features = false, features = ["aes256", "bzip2", "deflate", "ppmd"], optional = true }
 # The FFI crate of the `unrar` project (muja/unrar.rs; MIT OR Apache-2.0). It
 # builds the vendored RARLAB UnRAR C++ source, which is NOT MIT/Apache: see
 # THIRD-PARTY-NOTICES.md. We use it, not the safe `unrar` wrapper, because the

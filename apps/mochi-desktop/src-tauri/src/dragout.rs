@@ -64,7 +64,7 @@ use mochi_core::catalog::namespace::EntryKind;
 use mochi_core::catalog::path::ArchivePath;
 use mochi_core::job::{CancellationToken, JobContext, NullProgress};
 use mochi_core::{ErrorCode, MochiError, Result};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, DragDropEvent, Manager, State, WebviewWindow};
 
 use crate::browse::{parse_key, Archives};
 use crate::extract::{self, Destination, MAX_KEYS};
@@ -301,6 +301,83 @@ pub fn remove_tree(path: &Path) -> std::io::Result<()> {
     }
     relax(path);
     std::fs::remove_dir_all(path)
+}
+
+/// The drag-out folder (`base/<random>`) that `path` lies in, if it is one of
+/// this app's own: the drag the app started from its list carries only such
+/// paths. Compared as given (the system hands back the paths the drag was
+/// started with) and, failing that, with both sides resolved.
+fn own_folder(base: &Path, path: &Path) -> Option<PathBuf> {
+    let first = |rel: &Path| -> Option<PathBuf> {
+        match rel.components().next()? {
+            std::path::Component::Normal(name) if name.to_str().is_some_and(is_folder_name) => {
+                Some(base.join(name))
+            }
+            _ => None,
+        }
+    };
+    if let Ok(rel) = path.strip_prefix(base) {
+        return first(rel);
+    }
+    let (base_real, path_real) = (base.canonicalize().ok()?, path.canonicalize().ok()?);
+    let rel = path_real.strip_prefix(&base_real).ok()?;
+    first(rel)
+}
+
+/// The window's drag-and-drop event with the app's own drag-out items taken
+/// out (owner report 2026-12-01): a drag from the list that is let go over the
+/// app itself (or before the drag left it) must not become "add these files",
+/// and two such drops must not collide in the add panel. `None`: nothing of
+/// the event is for the window. A drop of the app's own items deletes their
+/// folder at once (nobody else will copy from it); a drop that also carried
+/// other paths keeps those.
+pub fn without_own(base: &Path, event: &DragDropEvent) -> Option<DragDropEvent> {
+    match event {
+        DragDropEvent::Enter { paths, position } => {
+            let rest: Vec<PathBuf> = paths
+                .iter()
+                .filter(|p| own_folder(base, p).is_none())
+                .cloned()
+                .collect();
+            if rest.is_empty() && !paths.is_empty() {
+                return None;
+            }
+            Some(DragDropEvent::Enter {
+                paths: rest,
+                position: *position,
+            })
+        }
+        DragDropEvent::Drop { paths, position } => {
+            let mut own: Vec<PathBuf> = Vec::new();
+            let mut rest: Vec<PathBuf> = Vec::new();
+            for p in paths {
+                match own_folder(base, p) {
+                    Some(root) => {
+                        if !own.contains(&root) {
+                            own.push(root);
+                        }
+                    }
+                    None => rest.push(p.clone()),
+                }
+            }
+            if !own.is_empty() {
+                std::thread::spawn(move || {
+                    for root in own {
+                        let _ = remove_tree(&root);
+                    }
+                });
+            }
+            if rest.is_empty() && !paths.is_empty() {
+                // Only the app's own items: put the drop target out, add nothing.
+                return Some(DragDropEvent::Leave);
+            }
+            Some(DragDropEvent::Drop {
+                paths: rest,
+                position: *position,
+            })
+        }
+        other => Some(other.clone()),
+    }
 }
 
 /// Delete the drag-out folders in `base` that are older than `max_age` at
@@ -1026,6 +1103,70 @@ mod tests {
     }
 
     // ---- extraction into the temporary folder: MOCHI ----
+
+    fn at() -> tauri::PhysicalPosition<f64> {
+        tauri::PhysicalPosition::new(1.0, 2.0)
+    }
+
+    #[test]
+    fn a_drop_of_the_apps_own_drag_out_items_adds_nothing_and_deletes_their_folder() {
+        let fx = fx();
+        let p = fx.prepare(&["top.txt", "docs"]).unwrap();
+        let root = p.root().to_path_buf();
+        let paths = p.items().to_vec();
+        let mut p = p;
+        p.folder.keep();
+        // Hovering with them lights nothing.
+        let enter = DragDropEvent::Enter {
+            paths: paths.clone(),
+            position: at(),
+        };
+        assert!(without_own(&fx.base, &enter).is_none());
+        // Letting go of them over the window only puts the drop target out.
+        let drop = DragDropEvent::Drop {
+            paths,
+            position: at(),
+        };
+        assert!(matches!(
+            without_own(&fx.base, &drop),
+            Some(DragDropEvent::Leave)
+        ));
+        let gone = (0..200).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            !root.exists()
+        });
+        assert!(gone, "the folder dropped back on the app is deleted");
+    }
+
+    #[test]
+    fn other_dropped_paths_pass_through_and_own_ones_are_taken_out() {
+        let fx = fx();
+        let p = fx.prepare(&["top.txt"]).unwrap();
+        let elsewhere = fx._tmp.path().join("fixture.mochi");
+        let mixed = DragDropEvent::Drop {
+            paths: vec![p.items()[0].clone(), elsewhere.clone()],
+            position: at(),
+        };
+        let Some(DragDropEvent::Drop { paths, .. }) = without_own(&fx.base, &mixed) else {
+            panic!("a drop with other paths stays a drop");
+        };
+        assert_eq!(paths, vec![elsewhere.clone()]);
+        // A path that only looks like it is under the base is not taken.
+        let stray = fx.base.join("not-a-drag-folder").join("x.txt");
+        let enter = DragDropEvent::Enter {
+            paths: vec![stray.clone()],
+            position: at(),
+        };
+        let Some(DragDropEvent::Enter { paths, .. }) = without_own(&fx.base, &enter) else {
+            panic!("kept");
+        };
+        assert_eq!(paths, vec![stray]);
+        // Leave and an empty drop are untouched.
+        assert!(matches!(
+            without_own(&fx.base, &DragDropEvent::Leave),
+            Some(DragDropEvent::Leave)
+        ));
+    }
 
     #[test]
     fn a_single_file_lands_at_the_top_level_of_a_fresh_private_folder() {

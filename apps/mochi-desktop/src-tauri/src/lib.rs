@@ -135,7 +135,20 @@ pub fn run() -> Result<(), tauri::Error> {
                 // the compact window is not an add panel.
                 tauri::WindowEvent::DragDrop(drag) if windows::is_archive_label(label) => {
                     let state = window_states.state(label);
-                    write::on_drag_drop(drag, &state.staging, &state.drops);
+                    use tauri::Manager;
+                    // The app's own drag-out items are not files to add.
+                    let own = window
+                        .app_handle()
+                        .path()
+                        .app_cache_dir()
+                        .map(|cache| cache.join(dragout::FOLDER));
+                    let event = match &own {
+                        Ok(base) => dragout::without_own(base, drag),
+                        Err(_) => Some(drag.clone()),
+                    };
+                    if let Some(event) = event {
+                        write::on_drag_drop(&event, &state.staging, &state.drops);
+                    }
                 }
                 tauri::WindowEvent::Focused(true) if windows::is_archive_label(label) => {
                     window_states.touch(label);

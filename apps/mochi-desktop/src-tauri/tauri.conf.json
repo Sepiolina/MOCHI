@@ -67,8 +67,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc5QTJEQkZBODQwNzI1RjUKUldUMUpRZUUrdHVpZWNaMG5FVDN4T09PSkVhMnMycEUwK2czMnNzYnU1OTkvNEZ1S3VSdTBkQVYK",
-      "endpoints": ["https://github.com/immerh8/MOCHI/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEEyRkVFQkY3OEM3NDMyMjEKUldRaE1uU005K3Yrb3E1YnR0ZjFJL2Y5RlZHUFEyMFJXNG5mYitKWU5ucUhtWU5tbHR0MFVObUQK",
+      "endpoints": ["https://github.com/Sepiolina/MOCHI/releases/latest/download/latest.json"],
       "requireSignedVersion": true,
       "windows": { "installMode": "passive" }
     }

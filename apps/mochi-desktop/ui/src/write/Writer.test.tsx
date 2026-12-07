@@ -659,6 +659,34 @@ test("delete after archiving is off by default and sent only when ticked", async
   expect(b.request()).toEqual({ kind: "add_to_archive", handle: 3, delete_sources: true });
 });
 
+test.each([["Linux", "Trash"], ["Windows NT", "the Recycle Bin"]])(
+  "moving originals requires a fresh choice on %s",
+  async (platform, bin) => {
+    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(platform);
+    try {
+      const user = userEvent.setup();
+      backend();
+      renderWriter({ archive: summary(3, 2) });
+      for (const [opener, submit] of [
+        ["new-archive", "create-confirm"],
+        ["add-to-archive", "add-confirm"],
+        ["new-archive", "create-confirm"],
+      ] as const) {
+        await user.click(screen.getByTestId(opener));
+        const box = screen.getByLabelText(`Move originals to ${bin} after verification`);
+        const reminder = `Verified originals will move to ${bin}.`;
+        expect(box).not.toBeChecked();
+        expect(screen.queryByText(reminder)).toBeNull();
+        await user.click(box);
+        expect(screen.getByTestId(submit).parentElement).toContainElement(screen.getByText(reminder));
+        await user.click(screen.getByTestId("write-close"));
+      }
+    } finally {
+      ua.mockRestore();
+    }
+  },
+);
+
 test("adding is only offered with an archive open", () => {
   backend();
   renderWriter();

@@ -120,6 +120,10 @@ interface LastRun {
 
 const EMPTY: StagedView = { items: [], destination: null, default_destination: null, format: "mochi" };
 
+function sourceBin(): string {
+  return t(/Windows/i.test(navigator.userAgent) ? "write.recycleBin" : "write.trash");
+}
+
 /**
  * "Delete files after archiving" (spec Annex B.2.23 item 3). Rust moves a
  * source to the Recycle Bin or Trash only after its copy in the archive has
@@ -143,7 +147,7 @@ function DeleteSourcesChoice({
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
         />{" "}
-        {t("write.deleteSources")}
+        {t("write.deleteSources", { bin: sourceBin() })}
       </label>
       <Hint testId="delete-sources-note" text={t("write.deleteSourcesNote")} />
     </fieldset>
@@ -182,6 +186,8 @@ export function Writer({
   const [recovery, setRecovery] = useState<number | null>(null);
   // Spec Annex B.2.23 item 3: off unless the user ticks it for this job.
   const [deleteSources, setDeleteSources] = useState(false);
+  // Drops can open the next panel directly, without going through open().
+  if (mode === "closed" && deleteSources) setDeleteSources(false);
   const removal = deleteSources ? { delete_sources: true } : {};
   // The passphrase is read from these inputs when the button is pressed and
   // goes straight into the request; it is never put in state.
@@ -389,6 +395,7 @@ export function Writer({
   };
 
   const open = (to: Mode) => {
+    setDeleteSources(false);
     // Each new archive starts from the plain defaults: encryption and a
     // recovery record are chosen on purpose, never carried over.
     if (to === "create") {
@@ -895,6 +902,9 @@ export function Writer({
           {errorLine}
           {progressLine}
           <div className="actions dialog-actions">
+            {deleteSources && isMochi(format) && (
+              <span className="note">{t("write.deleteSourcesReminder", { bin: sourceBin() })}</span>
+            )}
             <button
               type="button"
               className="primary"
@@ -925,6 +935,9 @@ export function Writer({
           {progressLine}
           <div className="actions dialog-actions">
             <Hint text={t("write.addNote") + (archive.profile.tar_compatible ? t("write.addNoteTar") : "")} />
+            {deleteSources && (
+              <span className="note">{t("write.deleteSourcesReminder", { bin: sourceBin() })}</span>
+            )}
             <button
               type="button"
               className="primary"

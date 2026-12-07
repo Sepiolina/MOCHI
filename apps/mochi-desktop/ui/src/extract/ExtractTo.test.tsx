@@ -2,7 +2,7 @@
 // Browse..., recent folders and the new-folder choice, for MOCHI and for foreign archives; and the
 // menu items and buttons that must be off in read-only archives. The window sends the folder text
 // (Rust validates it); the job request still carries only handle, snapshot, keys.
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
@@ -229,6 +229,8 @@ async function openWizard(user: ReturnType<typeof userEvent.setup>) {
   return screen.findByTestId("extract-to-dialog");
 }
 
+const waitForValidDestination = () => waitFor(() => expect(screen.getByTestId("extract-to-ok")).toBeEnabled());
+
 const field = () => screen.getByTestId("extract-to-folder") as HTMLInputElement;
 
 test("the button is off with nothing open, and says to open an archive", async () => {
@@ -271,6 +273,7 @@ test("Enter confirms: everything is extracted into a new folder at once, with no
   await openWizard(user);
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
   expect(field()).toHaveFocus();
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   expect(b.args("plan_extract_to")).toEqual({
@@ -293,6 +296,7 @@ test("a typed folder, and the new-folder choice, are what Rust is asked to plan"
   await user.clear(field());
   await user.type(field(), "/srv/exports");
   await user.click(screen.getByTestId("extract-to-new-folder"));
+  await waitForValidDestination();
   await user.click(screen.getByTestId("extract-to-ok"));
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   expect(b.args("plan_extract_to")).toMatchObject({ folder: "/srv/exports", newFolder: false });
@@ -306,6 +310,7 @@ test("a recent folder fills the field", async () => {
   await waitFor(() => expect(field()).toHaveValue("/data/out"));
   await user.click(screen.getAllByTestId("extract-to-recent-item")[1] as HTMLElement);
   expect(field()).toHaveValue("/mnt/usb");
+  await waitForValidDestination();
   await user.click(screen.getByTestId("extract-to-ok"));
   await waitFor(() => expect(b.args("plan_extract_to")).toMatchObject({ folder: "/mnt/usb" }));
 });
@@ -330,6 +335,7 @@ test("with a selection it extracts the selection", async () => {
   await openWizard(user);
   expect(screen.getByTestId("extract-to-what")).toHaveTextContent("The selected entry will be extracted.");
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   expect(b.args("plan_extract_to")).toMatchObject({ keys: [hex("a.txt")] });
@@ -353,6 +359,7 @@ test("a folder Rust refuses is explained in the window, which stays open; nothin
   });
   await openWizard(user);
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   const error = await screen.findByTestId("extract-to-error");
   expect(error).toHaveTextContent("Could not use that folder");
@@ -369,6 +376,7 @@ test("files that already exist are listed first; Add only new files extracts the
   await openWizard(user);
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
   await user.click(screen.getByTestId("extract-to-new-folder"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await screen.findByTestId("extract-panel");
   expect(screen.getByTestId("extract-choices-title")).toHaveTextContent("“a.txt” already exists in “tools”");
@@ -386,6 +394,7 @@ test("Extract to a new folder instead plans a new folder named after the archive
   await openWizard(user);
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
   await user.click(screen.getByTestId("extract-to-new-folder"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await user.click(await screen.findByTestId("extract-new-folder"));
   await waitFor(() => expect(b.calls.filter((c) => c.cmd === "plan_extract_to")).toHaveLength(2));
@@ -398,6 +407,7 @@ test("the normal result follows, with a way to open the folder (which names no p
   const { user, b } = await openMochi();
   await openWizard(user);
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   b.job({ event: "started", job_id: 7 });
@@ -412,6 +422,7 @@ test("a cancelled run removes the empty new folder it made, but never an existin
   const { user, b } = await openMochi();
   await openWizard(user);
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   b.job({ event: "started", job_id: 7 });
@@ -425,6 +436,7 @@ test("with the new folder unticked a cancelled run discards nothing", async () =
   await openWizard(user);
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
   await user.click(screen.getByTestId("extract-to-new-folder"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   b.job({ event: "started", job_id: 7 });
@@ -439,6 +451,7 @@ test("the Extractor draws the button in place when it is used alone", async () =
   render(<Extractor archive={mochi()} seq={1} selected={[]} />);
   await openWizard(user);
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   expect(b.args("plan_extract_to")).toMatchObject({ handle: 3, seq: 1, keys: [] });
@@ -455,6 +468,7 @@ test("the list menu has Extract to..., on with nothing selected (it takes the wh
   await user.click(item);
   await screen.findByTestId("extract-to-dialog");
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   expect(b.args("plan_extract_to")).toMatchObject({ handle: 3, seq: 1, keys: [] });
@@ -466,6 +480,7 @@ test("the list menu's Extract to... takes the right-clicked selection", async ()
   await user.click(await screen.findByTestId("menu-extract-to"));
   await screen.findByTestId("extract-to-dialog");
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   expect(b.args("plan_extract_to")).toMatchObject({ keys: [hex("b.txt")] });
@@ -480,6 +495,7 @@ test("a foreign archive extracts through the same window and its own plan, and s
   await user.click(button);
   await screen.findByTestId("extract-to-dialog");
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   expect(b.args("plan_extract_foreign_to")).toEqual({
@@ -512,6 +528,7 @@ test("a foreign archive's existing files are listed before anything is written, 
   await screen.findByTestId("extract-to-dialog");
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
   await user.click(screen.getByTestId("extract-to-new-folder"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await screen.findByTestId("foreign-plan");
   expect(screen.getByTestId("foreign-existing")).toHaveTextContent("x.txt");
@@ -539,6 +556,7 @@ test("a foreign archive's list menu: Extract to... is on, Add files and Delete a
   await user.click(screen.getByTestId("menu-extract-to"));
   await screen.findByTestId("extract-to-dialog");
   await waitFor(() => expect(field()).toHaveValue("/home/me/Desktop"));
+  await waitForValidDestination();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(b.args("plan_extract_foreign_to")).toMatchObject({ handle: 9, keys: [hex("x.txt")] }));
 });
@@ -675,10 +693,10 @@ test("the line under the field says, as the folder is typed, whether it exists, 
   await waitFor(() => expect(line()).toHaveTextContent("Files go straight into this folder."));
   // The whole path is the tooltip.
   expect(line()).toHaveAttribute("title", "/home/me/Desktop");
-  // A folder that does not exist yet: OK creates it.
+  // A folder that does not exist yet: Extract creates it.
   await user.type(field(), "/new");
   await waitFor(() =>
-    expect(line()).toHaveTextContent("This folder doesn't exist yet. OK creates it."),
+    expect(line()).toHaveTextContent("This folder doesn't exist yet. Extract creates it."),
   );
   expect(line()).toHaveAttribute("aria-live", "polite");
   // Text that will not do says why, before OK.
@@ -690,6 +708,28 @@ test("the line under the field says, as the folder is typed, whether it exists, 
   expect(b.cmds()).not.toContain("start_job");
 });
 
+test("a late valid preview cannot enable extraction for a different invalid destination", async () => {
+  let finishPreview!: (result: unknown) => void;
+  const pending = new Promise((resolve) => { finishPreview = resolve; });
+  const { user, b } = await openMochi({
+    preview: (folder) => folder === "/pending" ? pending
+      : folder === "" ? { state: "invalid", reason: "Choose a folder" }
+      : { state: "ready", creates: false, target: folder, taken: null },
+  });
+  await openWizard(user);
+  await waitForValidDestination();
+  const button = within(screen.getByTestId("extract-to-dialog")).getByRole("button", { name: "Extract" });
+  fireEvent.change(field(), { target: { value: "/pending" } });
+  expect(button).toBeDisabled();
+  await waitFor(() => expect(b.calls).toContainEqual({ cmd: "preview_extract_to", args: expect.objectContaining({ folder: "/pending" }) }));
+  await user.clear(field());
+  await screen.findByText("Choose a folder");
+  await act(async () => finishPreview({ state: "ready", creates: false, target: "/pending", taken: null }));
+  expect(button).toBeDisabled();
+  await user.keyboard("{Enter}");
+  expect(b.cmds()).not.toContain("plan_extract_to");
+});
+
 test("a folder that does not exist yet is sent as typed; Rust creates it when it plans", async () => {
   const { user, b } = await openMochi({
     preview: (folder) => ({ state: "ready", creates: folder !== "/home/me/Desktop", target: folder, taken: null }),
@@ -699,6 +739,7 @@ test("a folder that does not exist yet is sent as typed; Rust creates it when it
   await user.clear(field());
   await user.type(field(), "/home/me/Desktop/Trip photos");
   await user.click(screen.getByTestId("extract-to-new-folder"));
+  await waitForValidDestination();
   await user.click(screen.getByTestId("extract-to-ok"));
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   expect(b.args("plan_extract_to")).toMatchObject({ folder: "/home/me/Desktop/Trip photos", newFolder: false });
@@ -712,6 +753,7 @@ test("Open the folder when done shows the saved choice, saves a change, and the 
   await user.click(box);
   expect(box).toBeChecked();
   expect(b.calls.filter((c) => c.cmd === "set_open_folder_when_done").map((c) => c.args)).toEqual([{ open: true }]);
+  await waitForValidDestination();
   await user.click(screen.getByTestId("extract-to-ok"));
   await waitFor(() => expect(b.cmds()).toContain("start_job"));
   b.job({ event: "started", job_id: 7 });

@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { Browser } from "../browser/Browser";
 import type { ArchiveSummary } from "../ipc/browse";
 import type { JobEvent, JobOutcome } from "../ipc/jobs";
-import type { ArchiveFormat, CommitReport, DropEvent, ExportReportView, StagedItem, StagedView } from "../ipc/write";
+import type { ArchiveFormat, CommitReport, DropEvent, ExportReportView, SourceBin, StagedItem, StagedView } from "../ipc/write";
 import { Writer } from "./Writer";
 import type { WriterProps } from "./Writer";
 
@@ -66,7 +66,9 @@ function commit(operation: CommitReport["operation"], archive: ArchiveSummary | 
 const completed = (c: CommitReport): JobOutcome => ({ status: "completed", summary: "s", commit: c });
 
 /** A fake backend for the staging and job commands; the test pushes events. */
-function backend(opts: { destination?: string | null; defaultDestination?: string | null } = {}) {
+function backend(
+  opts: { destination?: string | null; defaultDestination?: string | null; bin?: SourceBin } = {},
+) {
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
   let staged: StagedItem[] = [];
   let destination: string | null = null;
@@ -80,6 +82,7 @@ function backend(opts: { destination?: string | null; defaultDestination?: strin
     destination,
     default_destination: destination === null && staged.length > 0 ? (opts.defaultDestination ?? null) : null,
     format,
+    ...(opts.bin === undefined ? {} : { bin: opts.bin }),
   });
   const browse = { archive: summary(3, 1) };
   mockIPC((cmd, args) => {
@@ -659,33 +662,71 @@ test("delete after archiving is off by default and sent only when ticked", async
   expect(b.request()).toEqual({ kind: "add_to_archive", handle: 3, delete_sources: true });
 });
 
-test.each([["Linux", "Trash"], ["Windows NT", "the Recycle Bin"]])(
-  "moving originals requires a fresh choice on %s",
-  async (platform, bin) => {
-    const ua = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(platform);
-    try {
-      const user = userEvent.setup();
-      backend();
-      renderWriter({ archive: summary(3, 2) });
-      for (const [opener, submit] of [
-        ["new-archive", "create-confirm"],
-        ["add-to-archive", "add-confirm"],
-        ["new-archive", "create-confirm"],
-      ] as const) {
-        await user.click(screen.getByTestId(opener));
-        const box = screen.getByLabelText(`Move originals to ${bin} after verification`);
-        const reminder = `Verified originals will move to ${bin}.`;
-        expect(box).not.toBeChecked();
-        expect(screen.queryByText(reminder)).toBeNull();
-        await user.click(box);
-        expect(screen.getByTestId(submit).parentElement).toContainElement(screen.getByText(reminder));
-        await user.click(screen.getByTestId("write-close"));
-      }
-    } finally {
-      ua.mockRestore();
-    }
-  },
-);
+// The Bin is the one Rust names (`StagedView.bin`), never a guess from the user agent.
+test.each([
+  ["trash", "Trash"],
+  ["recycle_bin", "the Recycle Bin"],
+] as const)("moving originals requires a fresh choice (bin %s)", async (where, bin) => {
+  const user = userEvent.setup();
+  backend({ bin: where });
+  renderWriter({ archive: summary(3, 2) });
+  for (const [opener, submit] of [
+    ["new-archive", "create-confirm"],
+    ["add-to-archive", "add-confirm"],
+    ["new-archive", "create-confirm"],
+  ] as const) {
+    await user.click(screen.getByTestId(opener));
+    const box = await screen.findByLabelText(`Move originals to ${bin} after verification`);
+    const reminder = `Verified originals will move to ${bin}.`;
+    expect(box).not.toBeChecked();
+    expect(screen.queryByText(reminder)).toBeNull();
+    await user.click(box);
+    expect(screen.getByTestId(submit).parentElement).toContainElement(screen.getByText(reminder));
+    await user.click(screen.getByTestId("write-close"));
+  }
+});
+
+test("before Rust names the Bin, the label names both", async () => {
+  const user = userEvent.setup();
+  backend();
+  renderWriter({ archive: summary(3, 2) });
+  await user.click(screen.getByTestId("add-to-archive"));
+  expect(screen.getByLabelText("Move originals to the Recycle Bin or Trash after verification")).toBeInTheDocument();
+});
+
+// A drop changes what is staged while the panel is open: the earlier choice to move the
+// originals does not carry over to the new selection.
+test("a drop while the panel is open clears the choice to move the originals", async () => {
+  const user = userEvent.setup();
+  const b = backend({ bin: "trash" });
+  renderWriter({ archive: summary(3, 2) });
+  await user.click(screen.getByTestId("add-to-archive"));
+  await user.click(screen.getByTestId("stage-files"));
+  const box = await screen.findByLabelText("Move originals to Trash after verification");
+  await user.click(box);
+  expect(box).toBeChecked();
+  b.drop({
+    event: "dropped",
+    staged: {
+      items: [
+        { name: { text: "notes.txt", verbatim: true }, kind: "file" },
+        { name: { text: "more.txt", verbatim: true }, kind: "file" },
+      ],
+      destination: null,
+      default_destination: null,
+      format: "mochi",
+      bin: "trash",
+    },
+    problems: [],
+    from_shell: true,
+  });
+  await waitFor(() => expect(screen.getAllByTestId("staged-item")).toHaveLength(2));
+  expect(screen.getByLabelText("Move originals to Trash after verification")).not.toBeChecked();
+  expect(screen.queryByText("Verified originals will move to Trash.")).toBeNull();
+  await user.click(screen.getByTestId("add-confirm"));
+  await screen.findByTestId("write-running");
+  expect(b.request()).toEqual({ kind: "add_to_archive", handle: 3 });
+});
 
 test("adding is only offered with an archive open", () => {
   backend();

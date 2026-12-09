@@ -56,6 +56,7 @@ export const write = {
   "write.tarCompatible": "Let standard zstd and tar tools read it",
   "write.trash": "Trash",
   "write.recycleBin": "the Recycle Bin",
+  "write.binEither": "the Recycle Bin or Trash",
   "write.deleteSources": "Move originals to {bin} after verification",
   "write.deleteSourcesReminder": "Verified originals will move to {bin}.",
   "write.deleteSourcesNote": "Moves each file to the Recycle Bin or Trash once the new version of the archive has been read back and its copy still matches the file. A file that changed meanwhile, or whose copy does not read back, is kept, and so is any folder that is not empty. Nothing is deleted outright.",

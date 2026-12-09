@@ -159,6 +159,7 @@ pub struct Staging {
 
 fn view_of(set: &StagedSet) -> StagedView {
     StagedView {
+        bin: Some(crate::ipc::SourceBin::here()),
         items: set
             .items
             .iter()

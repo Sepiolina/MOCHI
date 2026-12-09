@@ -646,6 +646,33 @@ pub struct StagedView {
     /// The format the next new archive is written in (plan O31); `mochi` until
     /// the user chooses another. Names above follow its extension.
     pub format: ArchiveFormat,
+    /// Where "Move originals to … after verification" moves a source on this
+    /// system (spec Annex B.2.23 item 3). Rust names it because Rust moves
+    /// the files (`trashbin.rs`); the window never guesses the platform.
+    #[serde(default)]
+    #[ts(optional)]
+    pub bin: Option<SourceBin>,
+}
+
+/// The place a moved source goes (spec Annex B.2.23 item 3): the Recycle Bin
+/// on Windows, the freedesktop.org Trash elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "../../ui/src/ipc/generated/")]
+pub enum SourceBin {
+    RecycleBin,
+    Trash,
+}
+
+impl SourceBin {
+    /// This build's Bin.
+    pub const fn here() -> Self {
+        if cfg!(windows) {
+            SourceBin::RecycleBin
+        } else {
+            SourceBin::Trash
+        }
+    }
 }
 
 /// A folder the window asks Rust to show in the file manager. The window

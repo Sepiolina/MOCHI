@@ -48,6 +48,8 @@ function fake() {
     const a = (args ?? {}) as Record<string, unknown>;
     calls.push({ cmd, args: a });
     if (cmd === "extract_wizard_setup") return { destination: "/home/me/Desktop", recent: ["/home/me/Desktop"] };
+    // Extract stays disabled until the folder is checked (the dialog's preview).
+    if (cmd === "preview_extract_to") return { state: "ready", creates: false, target: a.folder, taken: null };
     if (cmd === "plan_extract_to")
       return { destination: "/home/me/Desktop", entries: 3, existing: [], existing_total: 0, merged_folders: 0, conflicts: [], conflicts_total: 0, case_insensitive: false };
     if (cmd === "start_job") return 7;
@@ -458,6 +460,7 @@ test(".. is not caught by the rubber band and is never extracted", async () => {
   await user.click(screen.getByTestId("extract-to"));
   await screen.findByTestId("extract-to-dialog");
   await waitFor(() => expect(screen.getByTestId("extract-to-folder")).toHaveValue("/home/me/Desktop"));
+  await waitFor(() => expect(screen.getByTestId("extract-to-ok")).toBeEnabled());
   await user.keyboard("{Enter}");
   await waitFor(() => expect(calls.some((c) => c.cmd === "plan_extract_to")).toBe(true));
   const plan = calls.find((c) => c.cmd === "plan_extract_to");

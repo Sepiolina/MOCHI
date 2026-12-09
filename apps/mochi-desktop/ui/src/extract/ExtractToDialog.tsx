@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import { Panel } from "../a11y/Panel";
@@ -18,7 +18,7 @@ const PREVIEW_DELAY_MS = 180;
  * into a new folder named after the archive (on by default). Enter confirms.
  *
  * Owner request 2026-11-10: the folder starts at the Desktop; one that does not exist yet
- * is created on OK; a line under the field says, as the folder is typed, what will happen
+ * is created on extraction; a line under the field says, as the folder is typed, what will happen
  * (the folder exists, it will be created, or the new folder gets a number because the
  * archive's name is taken there); and "Open the folder when done" (the choice the compact
  * window shares) opens the folder in the file manager once the extraction ends.
@@ -49,7 +49,6 @@ export function ExtractToDialog({
   const [working, setWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openFolder, setOpenFolder] = useState(true);
-  const [preview, setPreview] = useState<ExtractToPreview | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // Set once the user has typed, chosen, or picked a folder: the starting folder, which may
   // arrive after that, never replaces what they put there.
@@ -94,16 +93,27 @@ export function ExtractToDialog({
   // (a new one on every render).
   const kind = archive?.kind ?? null;
   const handle = archive?.handle ?? null;
+  const destination = useMemo(
+    () => kind === null || handle === null ? null : { folder, newFolder, archive: { kind, handle } },
+    [folder, newFolder, kind, handle],
+  );
+  const [validated, setValidated] = useState<{
+    destination: NonNullable<typeof destination>;
+    preview: ExtractToPreview;
+  } | null>(null);
+  const preview = validated && validated.destination === destination ? validated.preview : null;
+  const canExtract = !working && preview?.state === "ready";
+
   useEffect(() => {
-    if (!ready || kind === null || handle === null) return;
+    if (!ready || destination === null) return;
     let live = true;
     const timer = setTimeout(() => {
-      previewExtractTo(folder, newFolder, { kind, handle }).then(
+      previewExtractTo(destination.folder, destination.newFolder, destination.archive).then(
         (p) => {
-          if (live) setPreview(p);
+          if (live) setValidated({ destination, preview: p });
         },
-        () => {
-          if (live) setPreview(null);
+        (e: unknown) => {
+          if (live) setValidated({ destination, preview: { state: "invalid", reason: errorText(t("extract.toFailed"), e) } });
         },
       );
     }, PREVIEW_DELAY_MS);
@@ -111,7 +121,7 @@ export function ExtractToDialog({
       live = false;
       clearTimeout(timer);
     };
-  }, [ready, folder, newFolder, kind, handle]);
+  }, [ready, destination]);
 
   const toggleOpenFolder = (open: boolean) => {
     setOpenFolder(open);
@@ -133,7 +143,7 @@ export function ExtractToDialog({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (working) return;
+    if (!canExtract) return;
     setError(null);
     setWorking(true);
     onSubmit(folder, newFolder).then(
@@ -240,8 +250,8 @@ export function ExtractToDialog({
         )}
         <div className="actions dialog-actions">
           <Hint testId="extract-to-note" text={t("extract.toNote")} />
-          <button type="submit" className="primary" data-testid="extract-to-ok" disabled={working || !ready}>
-            {t("extract.toOk")}
+          <button type="submit" className="primary" data-testid="extract-to-ok" disabled={!canExtract}>
+            {t("extract.confirm")}
           </button>
           <button type="button" data-testid="extract-to-cancel" onClick={onClose} disabled={working}>
             {t("common.cancel")}
@@ -259,7 +269,7 @@ function lastPart(path: string): string {
 }
 
 /**
- * The line under the folder field: what OK will do with the folder typed. The field already
+ * The line under the folder field: what extraction will do with the folder typed. The field already
  * shows the path, so the line names only the folder that matters; the whole path is its tooltip.
  */
 function previewText(p: ExtractToPreview | null, newFolder: boolean): string {

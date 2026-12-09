@@ -19,7 +19,7 @@ import {
   unstageSource,
   watchDrops,
 } from "../ipc/write";
-import type { ArchiveFormat, CompressionPreset, SourcePick, StagedView } from "../ipc/write";
+import type { ArchiveFormat, CompressionPreset, SourceBin, SourcePick, StagedView } from "../ipc/write";
 import { CloseIcon, NewArchiveIcon, PlusIcon, TrashIcon } from "../icons";
 import { availableActions, tipFor } from "../shell/availability";
 import { ToolButton, ToolSlot } from "../shell/Shell";
@@ -121,6 +121,22 @@ interface LastRun {
 const EMPTY: StagedView = { items: [], destination: null, default_destination: null, format: "mochi" };
 
 /**
+ * The Bin a moved source goes to, as Rust names it (`StagedView.bin`, spec Annex
+ * B.2.23 item 3): Rust does the moving, so the window does not guess the platform.
+ * Before Rust has said, both names.
+ */
+function sourceBin(bin: SourceBin | undefined): string {
+  switch (bin) {
+    case "recycle_bin":
+      return t("write.recycleBin");
+    case "trash":
+      return t("write.trash");
+    case undefined:
+      return t("write.binEither");
+  }
+}
+
+/**
  * "Delete files after archiving" (spec Annex B.2.23 item 3). Rust moves a
  * source to the Recycle Bin or Trash only after its copy in the archive has
  * been read back and still matches it; the note says so in plain words.
@@ -129,10 +145,12 @@ function DeleteSourcesChoice({
   checked,
   disabled,
   onChange,
+  bin,
 }: {
   checked: boolean;
   disabled: boolean;
   onChange: (v: boolean) => void;
+  bin: SourceBin | undefined;
 }) {
   return (
     <fieldset disabled={disabled}>
@@ -143,7 +161,7 @@ function DeleteSourcesChoice({
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
         />{" "}
-        {t("write.deleteSources")}
+        {t("write.deleteSources", { bin: sourceBin(bin) })}
       </label>
       <Hint testId="delete-sources-note" text={t("write.deleteSourcesNote")} />
     </fieldset>
@@ -182,6 +200,8 @@ export function Writer({
   const [recovery, setRecovery] = useState<number | null>(null);
   // Spec Annex B.2.23 item 3: off unless the user ticks it for this job.
   const [deleteSources, setDeleteSources] = useState(false);
+  // Drops can open the next panel directly, without going through open().
+  if (mode === "closed" && deleteSources) setDeleteSources(false);
   const removal = deleteSources ? { delete_sources: true } : {};
   // The passphrase is read from these inputs when the button is pressed and
   // goes straight into the request; it is never put in state.
@@ -255,6 +275,9 @@ export function Writer({
       heardRef.current = true;
       setStaged(event.staged);
       setProblems(event.problems);
+      // What is staged changed without the user looking at the panel: moving the
+      // originals is a fresh choice for the new selection, never carried over.
+      setDeleteSources(false);
       const now = latestRef.current;
       if (now.busy) return;
       // Dropped on an open archive: added at once. The shell's "Add to archive" asks first.
@@ -389,6 +412,7 @@ export function Writer({
   };
 
   const open = (to: Mode) => {
+    setDeleteSources(false);
     // Each new archive starts from the plain defaults: encryption and a
     // recovery record are chosen on purpose, never carried over.
     if (to === "create") {
@@ -890,11 +914,19 @@ export function Writer({
             )}
           </details>
           {isMochi(format) && (
-            <DeleteSourcesChoice checked={deleteSources} disabled={busy} onChange={setDeleteSources} />
+            <DeleteSourcesChoice
+            checked={deleteSources}
+            disabled={busy}
+            onChange={setDeleteSources}
+            bin={staged.bin}
+          />
           )}
           {errorLine}
           {progressLine}
           <div className="actions dialog-actions">
+            {deleteSources && isMochi(format) && (
+              <span className="note">{t("write.deleteSourcesReminder", { bin: sourceBin(staged.bin) })}</span>
+            )}
             <button
               type="button"
               className="primary"
@@ -920,11 +952,19 @@ export function Writer({
           onClose={busy ? undefined : close}
         >
           {stagedList}
-          <DeleteSourcesChoice checked={deleteSources} disabled={busy} onChange={setDeleteSources} />
+          <DeleteSourcesChoice
+            checked={deleteSources}
+            disabled={busy}
+            onChange={setDeleteSources}
+            bin={staged.bin}
+          />
           {errorLine}
           {progressLine}
           <div className="actions dialog-actions">
             <Hint text={t("write.addNote") + (archive.profile.tar_compatible ? t("write.addNoteTar") : "")} />
+            {deleteSources && (
+              <span className="note">{t("write.deleteSourcesReminder", { bin: sourceBin(staged.bin) })}</span>
+            )}
             <button
               type="button"
               className="primary"

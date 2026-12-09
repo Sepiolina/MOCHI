@@ -14,6 +14,7 @@ import type { ExportReportView } from "./generated/ExportReportView";
 import type { SourcePick } from "./generated/SourcePick";
 import type { StageOutcome } from "./generated/StageOutcome";
 import type { StagedItem } from "./generated/StagedItem";
+import type { SourceBin } from "./generated/SourceBin";
 import type { StagedView } from "./generated/StagedView";
 
 export type {
@@ -25,6 +26,7 @@ export type {
   SourcePick,
   StageOutcome,
   StagedItem,
+  SourceBin,
   StagedView,
 };
 

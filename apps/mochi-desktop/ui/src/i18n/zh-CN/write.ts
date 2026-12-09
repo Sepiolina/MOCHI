@@ -57,6 +57,7 @@ export const write = {
   "write.tarCompatible": "允许标准的 zstd 和 tar 工具读取",
   "write.trash": "废纸篓",
   "write.recycleBin": "回收站",
+  "write.binEither": "回收站或废纸篓",
   "write.deleteSources": "验证后将原文件移至{bin}",
   "write.deleteSourcesReminder": "验证通过的原文件将移至{bin}。",
   "write.deleteSourcesNote": "在重新读取压缩文件的新版本、确认其中的副本仍与文件一致之后，将每个文件移到回收站。期间发生更改的文件、副本无法读回的文件以及非空文件夹都会保留。不会直接删除任何内容。",

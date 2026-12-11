@@ -526,6 +526,9 @@ pub struct Services {
     /// The window's MOCHI Find, for retrieving what it found (B.2.21). Set
     /// per window by `JobRegistry::services_for`.
     pub finder: Option<Arc<crate::find::Finder>>,
+    /// The file the window's user chose for exporting a version as ZIP or
+    /// tar (`versionexport`). Set per window by `JobRegistry::services_for`.
+    pub version_export: Option<Arc<crate::versionexport::VersionExport>>,
 }
 
 /// What a create asks for, gathered from the request.
@@ -589,6 +592,11 @@ impl Services {
                 self.foreign.validate(&self.destination, request)
             }
             JobRequest::ScanArchive { .. } => crate::scan::validate(&self.archives, request),
+            JobRequest::ExportVersion { .. } => crate::versionexport::validate(
+                &self.archives,
+                self.version_export.as_deref(),
+                request,
+            ),
             JobRequest::ExtractArchive { .. } => {
                 crate::extract::validate(&self.archives, &self.destination, request)
             }
@@ -749,6 +757,12 @@ impl Services {
                 crate::rekey::run(&self.archives, &self.staging, request, ctx)
             }
             JobRequest::ScanArchive { .. } => crate::scan::run(&self.archives, request, ctx),
+            JobRequest::ExportVersion { .. } => crate::versionexport::run(
+                &self.archives,
+                self.version_export.as_deref(),
+                request,
+                ctx,
+            ),
             JobRequest::AddToArchive {
                 handle,
                 delete_sources,

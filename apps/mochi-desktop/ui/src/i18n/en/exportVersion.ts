@@ -1,0 +1,27 @@
+// Export a version as ZIP or tar (owner request 2026-12-10): "send as ZIP" for someone who has
+// no MOCHI. The result says what was written, never a MOCHI status (§23.3).
+export const exportVersion = {
+  "exportVersion.menu": "Export as ZIP or tar…",
+  "exportVersion.tip": "Write this version, or the selected entries, as a ZIP or tar file for someone who has no MOCHI",
+  "exportVersion.heading": "Export as ZIP or tar",
+  "exportVersion.what": "What to export",
+  "exportVersion.whole": "The whole version {seq}",
+  "exportVersion.selectedOne": "The selected entry",
+  "exportVersion.selectedMany": "The {n} selected entries",
+  "exportVersion.level": "Compression level",
+  "exportVersion.file": "New file",
+  "exportVersion.noFile": "Not chosen yet",
+  "exportVersion.saveAs": "Save as…",
+  "exportVersion.how": "The entries are extracted to a temporary folder, where each file is checked, then written to the new file; the folder is deleted afterwards. An existing file is never replaced.",
+  "exportVersion.notEncrypted": "This archive is encrypted, but the new file will not be: anyone who has it can read the files and their names.",
+  "exportVersion.ok": "Export",
+  "exportVersion.cancel": "Cancel",
+  "exportVersion.close": "Close",
+  "exportVersion.again": "Export again",
+  "exportVersion.extracting": "Extracting and checking the files…",
+  "exportVersion.writing": "Writing {name}…",
+  "exportVersion.cancelling": "Cancelling…",
+  "exportVersion.cancelled": "Cancelled. Nothing was written.",
+  "exportVersion.failed": "Could not export",
+  "exportVersion.chooseFailed": "Could not choose the new file",
+} as const;

@@ -352,6 +352,7 @@ test("More lists the rarer things, takes its choice, closes on Escape, and Escap
     "Extract",
     "Remove",
     "Details",
+    "Export as ZIP or tar…",
     "Open and extract…",
     "Other formats…",
     "Passphrases",

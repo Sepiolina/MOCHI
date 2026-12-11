@@ -84,6 +84,7 @@ impl JobRegistry {
             destination: Arc::clone(&window.destination),
             checks: Arc::clone(&window.checks),
             finder: Some(Arc::clone(&window.finder)),
+            version_export: Some(Arc::clone(&window.version_export)),
             ..self.services.clone()
         }
     }
@@ -194,6 +195,7 @@ fn validate(request: &JobRequest, services: &Services) -> Result<(), IpcError> {
         | JobRequest::TestForeign { .. }
         | JobRequest::ExtractForeign { .. }
         | JobRequest::ScanArchive { .. }
+        | JobRequest::ExportVersion { .. }
         | JobRequest::SetArchiveComment { .. }
         | JobRequest::InstallUpdate { .. } => services.validate(request)?,
         JobRequest::TestArchive { .. }

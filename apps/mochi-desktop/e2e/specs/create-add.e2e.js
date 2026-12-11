@@ -409,4 +409,32 @@ describe("create and add", () => {
     expect(readdirSync(process.env.MOCHI_E2E_TRASH_DIR)).toContain("to-move");
     await assertNoBannedWording();
   });
+
+  // Export as ZIP or tar (owner request 2026-12-10): the version on screen is
+  // extracted by Rust into a temporary folder and written as a plain ZIP to the
+  // file Rust's save dialog returned; the result says what was written.
+  it("exports the version on screen as a ZIP for someone without MOCHI", async () => {
+    const zip = path.join(out, "moved-export.zip");
+    // The dialog's answer has no extension: the format's is added.
+    queuePicks(path.join(out, "moved-export"));
+    await clickAction("toolbar-export-version");
+    const dialog = await $('[data-testid="export-version"]');
+    await dialog.waitForExist();
+    await expect($('[data-testid="export-whole"]')).toBeSelected();
+    await expect($('[data-testid="export-start"]')).toBeDisabled();
+    await $('[data-testid="export-save-as"]').click();
+    await browser.waitUntil(async () => (await textOf("export-target")).includes("moved-export.zip"));
+    await $('[data-testid="export-start"]').click();
+    const line = await $('[data-testid="export-line"]');
+    await line.waitForExist({ timeout: 60_000 });
+    await expect(line).toHaveText(expect.stringContaining("Wrote 2 files"));
+    await expect(line).toHaveText(expect.stringContaining("moved-export.zip"));
+    expect(header(zip, 0x50, 0x4b, 0x03, 0x04)).toBe(true);
+    // The ZIP's own directory names the archive's paths.
+    expect(readFileSync(zip).includes(Buffer.from("to-move/inner/two.txt"))).toBe(true);
+    expect(readdirSync(out).filter((n) => n.endsWith(".part"))).toEqual([]);
+    await assertNoBannedWording();
+    await $('[data-testid="export-close"]').click();
+    await dialog.waitForExist({ reverse: true });
+  });
 });

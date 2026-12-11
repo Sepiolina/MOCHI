@@ -1245,6 +1245,7 @@ mod tests {
             updates: Arc::default(),
             after_extract: None,
             finder: None,
+            version_export: None,
         }))
     }
 

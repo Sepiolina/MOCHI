@@ -38,6 +38,7 @@ pub mod self_test;
 pub mod speed;
 pub mod trashbin;
 pub mod update;
+pub mod versionexport;
 pub mod windows;
 #[cfg(test)]
 mod windows_tests;
@@ -182,6 +183,7 @@ pub fn run() -> Result<(), tauri::Error> {
             commands::archive_info,
             commands::scan_setup,
             commands::pick_scanner_program,
+            commands::choose_version_export,
             commands::list_children,
             commands::entry_details,
             commands::watch_drops,
@@ -285,6 +287,7 @@ pub fn run() -> Result<(), tauri::Error> {
                 setup_recents.configure(&dir);
                 // The virus scanner chosen last, and scan folders an earlier run left.
                 scan::configure(dir.clone(), app.path().app_cache_dir()?);
+                versionexport::configure(app.path().app_cache_dir()?);
                 setup_windows.history().configure(&dir);
                 setup_updates.configure(
                     dir,
@@ -302,6 +305,7 @@ pub fn run() -> Result<(), tauri::Error> {
             if matches!(event, tauri::RunEvent::Exit) {
                 dragout::sweep_on_exit(app);
                 scan::sweep_on_exit();
+                versionexport::sweep_on_exit();
             }
         });
     Ok(())

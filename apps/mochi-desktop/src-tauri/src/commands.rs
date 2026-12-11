@@ -413,6 +413,43 @@ pub async fn pick_scanner_program(
     .await
 }
 
+/// Export as ZIP or tar: the save dialog for the new file, shown by Rust
+/// (owner request 2026-12-10). It suggests the archive's own name with the
+/// format's extension in the archive's folder, keeps the answer for this
+/// archive in the window's state for the `export_version` job, and returns
+/// it as text; `null` if the user cancelled. Nothing is written here.
+#[tauri::command]
+pub async fn choose_version_export(
+    app: AppHandle,
+    handle: ArchiveHandle,
+    format: ArchiveFormat,
+    text: Option<DialogText>,
+    archives: State<'_, Arc<Archives>>,
+    win: Win,
+) -> Result<Option<crate::versionexport::ExportTargetView>, IpcError> {
+    if format.export().is_none() {
+        return Err(mochi_core::MochiError::new(
+            mochi_core::ErrorCode::InvalidArgument,
+            "a version is exported as ZIP, tar, tar.gz or tar.zst",
+        )
+        .into());
+    }
+    let text = text.unwrap_or_default();
+    let archive = archives.path(handle)?;
+    let chosen = Arc::clone(&win.state.version_export);
+    blocking(move || {
+        let suggested = crate::versionexport::suggested(&archive, format);
+        Ok(
+            crate::picker::pick_destination(&app, Some(&suggested), format, &text).map(|path| {
+                let view = crate::versionexport::ExportTargetView::of(&path);
+                chosen.set(handle, path);
+                view
+            }),
+        )
+    })
+    .await
+}
+
 /// One page of a directory's children (`dir` null for the root).
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]

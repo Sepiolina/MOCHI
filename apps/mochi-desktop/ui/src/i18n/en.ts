@@ -14,6 +14,7 @@ import { info } from "./en/info";
 import { quick } from "./en/quick";
 import { result } from "./en/result";
 import { scan } from "./en/scan";
+import { exportVersion } from "./en/exportVersion";
 import { settings } from "./en/settings";
 import { start } from "./en/start";
 import { toolbar } from "./en/toolbar";
@@ -35,6 +36,7 @@ export const en = {
   ...quick,
   ...result,
   ...scan,
+  ...exportVersion,
   ...settings,
   ...start,
   ...toolbar,

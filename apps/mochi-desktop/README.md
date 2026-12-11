@@ -328,6 +328,24 @@ record with a plain format is refused (`UNSUPPORTED_FEATURE`), and the window do
   waiting announcement and installs the listener under one lock, so an announcement made between the two
   cannot be stranded; and the writer ignores the first "what is staged" answer if Rust announced something
   newer.)
+* **Export as ZIP or tar... (`versionexport.rs`, `ui/src/exportversion/ExportVersion.tsx`; owner request
+  2026-12-10, O31 amended).** In the More menu of a `.mochi` window: the selected entries, or the whole
+  version on screen, written as a ZIP, `.tar`, `.tar.gz` or `.tar.zst` file for someone who has no MOCHI.
+  `choose_version_export` shows the save dialog from Rust (the archive's own name with the format's
+  extension, in its folder) and keeps the answer per window and archive; changing the format asks again.
+  The `ExportVersion { handle, seq, keys, format, level }` job extracts the entries through the Extract
+  code (`extract::run`, so every byte is written by the restore engine and verified) into a fresh,
+  random, owner-only folder under `<cache>/version-export/`, moves selected entries to the top level as a
+  drag out does (two with one name become `name (2).ext`), hands those files to `mochi-export`, and
+  deletes the folder (a left-over one is swept at start-up when an hour old and at exit). Anything that
+  cannot be extracted stops the export before the file is written: a ZIP silently missing files would be
+  worse than none. The extraction needs free space in the cache folder for the length of the job. An
+  Encrypted archive uses the passphrase of its session, and the window says first that the new file
+  **will not be encrypted** (O31 has no ZIP encryption). The result is the same `ExportReportView` as a
+  created ZIP ("Wrote 12 files · 3 folders · 3.4 MB to trip.zip"), never a MOCHI status. Tests:
+  `versionexport/tests.rs` (contents against the version, a selection, ZIP, an encrypted archive, an
+  existing file never replaced, a missing key, cancellation; no folder left in any case),
+  `ExportVersion.test.tsx`, and the last case of `e2e/specs/create-add.e2e.js`.
 
 ## MOCHI Find: search the names inside many archives
 

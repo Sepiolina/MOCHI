@@ -97,6 +97,9 @@ pub struct WindowState {
     /// This window's MOCHI Find: its folders and its latest scan. Only the
     /// cache of names (`WindowStates::find_cache`) is shared between windows.
     pub finder: Arc<Finder>,
+    /// The file this window's user chose for exporting a version as ZIP or
+    /// tar (`versionexport`).
+    pub version_export: Arc<crate::versionexport::VersionExport>,
 }
 
 /// Where an archive opens.

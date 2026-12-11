@@ -96,7 +96,16 @@ keys: Array<string>, on_conflict: ConflictChoice, } | { "kind": "scan_archive", 
 /**
  * The scanner's full path, as the user chose or typed it.
  */
-program: string, arguments: string, } | { "kind": "retrieve_found", run: number, 
+program: string, arguments: string, } | { "kind": "export_version", handle: number, 
+/**
+ * The snapshot on screen.
+ */
+seq: number, 
+/**
+ * Entries (and what is under them) as the listing returned them;
+ * empty exports the whole snapshot.
+ */
+keys: Array<string>, format: ArchiveFormat, level: CompressionPreset, } | { "kind": "retrieve_found", run: number, 
 /**
  * The hits ticked. Empty when `all` is given.
  */

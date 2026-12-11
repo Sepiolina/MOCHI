@@ -27,6 +27,7 @@ fn main() {
         "archive_info",
         "scan_setup",
         "pick_scanner_program",
+        "choose_version_export",
         "list_children",
         "entry_details",
         "watch_drops",

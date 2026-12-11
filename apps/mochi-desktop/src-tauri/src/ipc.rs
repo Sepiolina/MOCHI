@@ -185,6 +185,23 @@ pub enum JobRequest {
         program: String,
         arguments: String,
     },
+    /// Export entries of one snapshot of an open archive as a plain ZIP,
+    /// `.tar`, `.tar.gz` or `.tar.zst` file (owner request 2026-12-10, plan
+    /// O31 amended; `versionexport`): extract them into a private temporary
+    /// folder through the restore engine, write them with `mochi-export` to
+    /// the file chosen with `choose_version_export`, delete the folder.
+    /// `format` must not be `mochi`; `level` is ignored for `.tar`. The new
+    /// file is not encrypted. The webview names no path.
+    ExportVersion {
+        handle: ArchiveHandle,
+        /// The snapshot on screen.
+        seq: u32,
+        /// Entries (and what is under them) as the listing returned them;
+        /// empty exports the whole snapshot.
+        keys: Vec<PathKey>,
+        format: ArchiveFormat,
+        level: CompressionPreset,
+    },
     /// MOCHI Find (spec Annex B.2.21): extract found entries of the window's
     /// latest scan `run`, from every archive they came from, into the folder
     /// the user chose (`find_choose_retrieve_folder`). Each item is checked

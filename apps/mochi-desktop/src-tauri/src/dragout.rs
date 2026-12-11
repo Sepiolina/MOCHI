@@ -447,7 +447,7 @@ pub fn sweep_on_exit(app: &AppHandle) {
 /// The selection as archive paths: 1 to [`MAX_KEYS`] keys, each parsed, with
 /// duplicates and entries under another selected folder dropped (the folder
 /// brings them), in path order. These are the items that will be dragged.
-fn top_level(keys: &[PathKey]) -> Result<Vec<ArchivePath>> {
+pub(crate) fn top_level(keys: &[PathKey]) -> Result<Vec<ArchivePath>> {
     if keys.is_empty() {
         return Err(invalid("select at least one entry to drag"));
     }
@@ -616,7 +616,7 @@ fn unique_in(dir: &Path, name: &OsStr, is_dir: bool) -> Result<PathBuf> {
 
 /// Move each selected entry from its place below `stage` to the top level of
 /// `items`, under its own name. Returns the new paths in selection order.
-fn gather(folder: &DragFolder, tops: &[ArchivePath]) -> Result<Vec<PathBuf>> {
+pub(crate) fn gather(folder: &DragFolder, tops: &[ArchivePath]) -> Result<Vec<PathBuf>> {
     let stage = folder.stage();
     let items = folder.items();
     let mut out = Vec::with_capacity(tops.len());
@@ -670,7 +670,7 @@ fn relax_one(dir: &Path) {
 }
 
 /// `ErrorCode` for a code string of a report.
-fn code_of(text: &str) -> ErrorCode {
+pub(crate) fn code_of(text: &str) -> ErrorCode {
     ErrorCode::ALL
         .iter()
         .copied()

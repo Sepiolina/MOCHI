@@ -15,6 +15,7 @@ import { info } from "./zh-CN/info";
 import { quick } from "./zh-CN/quick";
 import { result } from "./zh-CN/result";
 import { scan } from "./zh-CN/scan";
+import { exportVersion } from "./zh-CN/exportVersion";
 import { settings } from "./zh-CN/settings";
 import { start } from "./zh-CN/start";
 import { toolbar } from "./zh-CN/toolbar";
@@ -36,6 +37,7 @@ export const zhCN = {
   ...quick,
   ...result,
   ...scan,
+  ...exportVersion,
   ...settings,
   ...start,
   ...toolbar,

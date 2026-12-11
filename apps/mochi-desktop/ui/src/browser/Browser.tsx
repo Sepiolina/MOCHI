@@ -41,6 +41,7 @@ import type { RecentView } from "../ipc/start";
 import { Start } from "../start/Start";
 import { ArchiveInfo } from "../info/ArchiveInfo";
 import { ScanArchive } from "../scan/ScanArchive";
+import { ExportVersion } from "../exportversion/ExportVersion";
 import { errorText, formatMode, formatSize, shortSize } from "./format";
 import { ListHead, EntryCells } from "./ListHead";
 import { Name } from "./Name";
@@ -665,6 +666,8 @@ export function Browser({
   const [archiveInfoOpen, setArchiveInfoOpen] = useState(false);
   // Scan for viruses (owner request 2026-11-14).
   const [scanOpen, setScanOpen] = useState(false);
+  // Export as ZIP or tar (owner request 2026-12-10): the selection when it was opened, else the version.
+  const [exportKeys, setExportKeys] = useState<string[] | null>(null);
   const showTool = (id: ToolId) => {
     setMoreOpen(false);
     setTool(id);
@@ -982,6 +985,20 @@ export function Browser({
                   <span className="menu-key" aria-hidden="true">
                     {KEY_INFO}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  className="menu-item"
+                  data-testid="toolbar-export-version"
+                  title={open ? t("exportVersion.tip") : t("toolbar.openFirst")}
+                  disabled={open === null || foreignOpen || waiting !== null}
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setExportKeys(selected.map((p) => p.key));
+                  }}
+                >
+                  <ExtractToIcon />
+                  <span className="menu-label">{t("exportVersion.menu")}</span>
                 </button>
                 <hr />
                 <button type="button" className="menu-item" data-testid="start-extract" onClick={() => void doOpen(true)} disabled={busy}>
@@ -1474,6 +1491,15 @@ export function Browser({
             archive={open.archive}
             seq={open.snapshot.seq}
             onClose={() => setScanOpen(false)}
+          />
+        )}
+        {exportKeys !== null && open && !foreignOpen && (
+          <ExportVersion
+            key={`${String(open.archive.handle)}:${String(open.snapshot.seq)}`}
+            archive={open.archive}
+            seq={open.snapshot.seq}
+            keys={exportKeys}
+            onClose={() => setExportKeys(null)}
           />
         )}
         {archiveInfoOpen && open && !foreignOpen && (

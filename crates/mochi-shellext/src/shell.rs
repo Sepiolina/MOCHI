@@ -40,7 +40,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_CYSMICON,
 };
 
-use crate::plan::{self, Item};
+use crate::explorer;
+use crate::plan::{self, Command as Win11Command, Item};
 
 /// The class id registered by `packaging/nsis/hooks.nsh` (MOCHI_SHELLEXT_CLSID).
 const CLSID_MOCHI_MENU: GUID = GUID::from_u128(0x508772cd_d924_4b90_8b87_37fd5d593932);
@@ -51,16 +52,16 @@ const APP_EXE: &str = "mochi-desktop.exe";
 /// More items than this, or a command line that Windows (32,767 UTF-16 units)
 /// could not carry, show no MOCHI entries at all: a launch that cannot start
 /// is worse than a missing entry.
-const MAX_ITEMS: usize = 2048;
-const MAX_COMMAND_UNITS: usize = 30_000;
+pub(crate) const MAX_ITEMS: usize = 2048;
+pub(crate) const MAX_COMMAND_UNITS: usize = 30_000;
 
 /// The DLL's own module handle (set once, in `DllMain`).
 static MODULE: AtomicIsize = AtomicIsize::new(0);
 /// Live menu objects and `LockServer` locks, for `DllCanUnloadNow`.
-static LIVE_OBJECTS: AtomicU32 = AtomicU32::new(0);
+pub(crate) static LIVE_OBJECTS: AtomicU32 = AtomicU32::new(0);
 static SERVER_LOCKS: AtomicU32 = AtomicU32::new(0);
 
-fn guard<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+pub(crate) fn guard<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or_else(|_| Err(E_FAIL.into()))
 }
 
@@ -98,10 +99,16 @@ pub unsafe extern "system" fn DllGetClassObject(
         // SAFETY: `ppv` is non-null and, by the COM contract, writable.
         unsafe { *ppv = std::ptr::null_mut() };
         // SAFETY: `rclsid` is non-null and points to a GUID for this call.
-        if unsafe { *rclsid } != CLSID_MOCHI_MENU {
+        let clsid = unsafe { *rclsid };
+        // The classic menu's class, or one of the Windows 11 entries (`explorer.rs`).
+        let command = if clsid == CLSID_MOCHI_MENU {
+            None
+        } else if let Some(c) = explorer::command_for(&clsid) {
+            Some(c)
+        } else {
             return CLASS_E_CLASSNOTAVAILABLE;
-        }
-        let factory: IClassFactory = Factory.into();
+        };
+        let factory: IClassFactory = Factory { command }.into();
         // SAFETY: `riid` and `ppv` were checked above; `query` writes an
         // owned interface pointer into `ppv` on success.
         unsafe { factory.query(riid, ppv) }
@@ -124,7 +131,10 @@ pub extern "system" fn DllCanUnloadNow() -> HRESULT {
 // ---------------------------------------------------------------- factory
 
 #[implement(IClassFactory)]
-struct Factory;
+struct Factory {
+    /// `None`: the classic menu (`MochiMenu`); otherwise a Windows 11 entry.
+    command: Option<Win11Command>,
+}
 
 impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(
@@ -142,7 +152,10 @@ impl IClassFactory_Impl for Factory_Impl {
             if outer.is_some() {
                 return Err(CLASS_E_NOAGGREGATION.into());
             }
-            let unknown: windows::core::IUnknown = MochiMenu::new().into();
+            let unknown: windows::core::IUnknown = match self.command {
+                None => MochiMenu::new().into(),
+                Some(c) => explorer::create(c),
+            };
             // SAFETY: `riid` and `ppv` were checked; `query` stores an owned
             // interface pointer in `ppv` on success.
             unsafe { unknown.query(riid, ppv).ok() }
@@ -191,12 +204,12 @@ impl Drop for MochiMenu {
 
 /// The menu language: the user's Windows display language. The app's own
 /// language setting lives in the webview and is not readable from here.
-fn display_language() -> plan::Lang {
+pub(crate) fn display_language() -> plan::Lang {
     // SAFETY: takes no arguments, reads no memory of ours, and cannot fail.
     plan::Lang::from_langid(unsafe { GetUserDefaultUILanguage() })
 }
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -241,7 +254,7 @@ fn read_selection(data: &IDataObject) -> Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn command_units(paths: &[PathBuf]) -> usize {
+pub(crate) fn command_units(paths: &[PathBuf]) -> usize {
     paths
         .iter()
         .map(|p| p.as_os_str().encode_wide().count() + 3)
@@ -253,7 +266,7 @@ fn command_units(paths: &[PathBuf]) -> usize {
 /// Most items asked of the file system whether they are folders (each is one
 /// `metadata` call, made while Explorer waits to draw its menu). Items past
 /// this are treated as files, so a huge selection may lack the Find entry.
-const MAX_STAT: usize = 256;
+pub(crate) const MAX_STAT: usize = 256;
 
 /// The folder behind a background menu's item-ID list, or `None` (a virtual
 /// folder such as "This PC", a path past MAX_PATH, or no list at all).
@@ -437,7 +450,7 @@ fn icon_to_bitmap(icon: HICON) -> Option<HBITMAP> {
 }
 
 /// The app that sits next to this DLL.
-fn app_path() -> Option<PathBuf> {
+pub(crate) fn app_path() -> Option<PathBuf> {
     let module = HMODULE(MODULE.load(Ordering::Relaxed) as *mut c_void);
     let mut buf = vec![0u16; 32_768];
     // SAFETY: `buf` is writable for its whole length; the call writes at most that many units.
@@ -451,7 +464,7 @@ fn app_path() -> Option<PathBuf> {
 
 /// Starts the app with `verb -- PATH...` in one process. No shell, no string
 /// built from the paths.
-fn launch(verb: &str, paths: &[PathBuf]) -> Result<()> {
+pub(crate) fn launch(verb: &str, paths: &[PathBuf]) -> Result<()> {
     let exe = app_path().ok_or(E_FAIL)?;
     Command::new(exe)
         .args(plan::launch_args(verb, paths))

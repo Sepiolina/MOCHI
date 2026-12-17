@@ -5,8 +5,10 @@
 //! background. It adds up to three entries: "Add to archive..." and the dynamic
 //! "Add to \"<Name>.mochi\"" (any selection), and "Find in MOCHI archives" (only
 //! when the selection holds a folder, and alone on a folder's background).
-//! Windows 11 shows them under "Show more options"; the top-level menu needs
-//! a signed package and stays 1.x.
+//! Windows 11 shows them under "Show more options". The same entries are
+//! also `IExplorerCommand` classes (`explorer.rs`, owner decision 2026-12-17),
+//! which a signed sparse package (`packaging/msix/`) puts at the top level of
+//! the Windows 11 menu.
 //!
 //! The DLL only starts `mochi-desktop.exe` (next to the DLL) with
 //! `--add|--add-now|--find -- PATH...` through `std::process::Command`, never a
@@ -18,6 +20,8 @@
 
 pub mod plan;
 
+#[cfg(windows)]
+mod explorer;
 #[cfg(windows)]
 mod shell;
 

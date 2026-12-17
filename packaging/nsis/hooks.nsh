@@ -14,9 +14,8 @@
 ;                   ticks "delete application data" (removed here, not on update).
 ;   Explorer menu  flat, no "MOCHI" cascade (owner decision 2026-10-20, amending the
 ;                   cascade of 2026-10-16), in the classic context menu, which Windows 11
-;                   shows under "Show more options" (the top-level Windows 11 menu needs
-;                   an IExplorerCommand handler in a SIGNED sparse package, and there is
-;                   no code-signing certificate: 1.x, O10). Two parts:
+;                   shows under "Show more options" (the top-level Windows 11 menu is the
+;                   signed sparse package below, "Windows 11 menu"). Two parts:
 ;                     1. A shell extension, crates/mochi-shellext (a classic IContextMenu
 ;                        COM DLL, in-process, registered per user): on every file and
 ;                        folder, "Add to archive..." (--add) and a label that changes with
@@ -38,6 +37,22 @@
 ;                   path. No command line carries a passphrase.
 ;                   (Earlier versions registered four flat verbs, then the cascade
 ;                   "MochiMenu"; both are removed on install and uninstall.)
+;   Windows 11     The same entries at the TOP level of the Windows 11 menu (owner
+;     menu         decision 2026-12-17, O10 amendment): a signed sparse package,
+;                   mochi-menu.msix, registers the IExplorerCommand classes of the same DLL
+;                   (crates/mochi-shellext/src/explorer.rs) with the install folder as its
+;                   external location. The package is self-signed (owner choice), so its
+;                   public certificate, mochi-menu.cer, must be in the MACHINE's Trusted
+;                   People store (the user's store is refused, 0x800B0109): the script asks
+;                   for administrator rights once, for that step alone, and only if the
+;                   certificate is not trusted yet. Declining keeps the classic menu.
+;                   packaging/msix/menu-register.ps1 does both, on Windows 11 (build 22000
+;                   or later) only, and only if the installer carries the package (a build
+;                   without the signing secrets has none). A failure is logged and the
+;                   install goes on: the entries are then under "Show more options" as
+;                   before. Uninstall removes the package and (another prompt) that one
+;                   certificate; an
+;                   update keeps both and re-registers the package with the new DLL name.
 ;   The DLL file    Explorer keeps a loaded shell extension locked, so the DLL is
 ;                   installed under a VERSIONED name, mochi-shellext-<version>.dll, and
 ;                   the registration points at that name. An update installs the new
@@ -305,6 +320,21 @@
   ${EndIf}
 !macroend
 
+; The Windows 11 menu package (packaging/msix/menu-register.ps1 decides whether it applies).
+!macro MochiMenuPackage ACTION
+  ${If} ${FileExists} "$INSTDIR\menu-register.ps1"
+    ; The installer is a 32-bit process: $SYSDIR is SysWOW64, whose 32-bit PowerShell has
+    ; no working Add-AppxPackage. Sysnative reaches the 64-bit one (found in CI).
+    StrCpy $R1 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+    ${IfNot} ${FileExists} "$R1"
+      StrCpy $R1 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+    ${EndIf}
+    nsExec::ExecToLog '"$R1" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\menu-register.ps1" -Action ${ACTION}'
+    Pop $R0
+    DetailPrint "MOCHI Windows 11 menu (${ACTION}): exit $R0"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; Explorer menu: the shell extension (Add to archive..., Add to "<Name>.mochi") on
   ; every file and folder, three flat verbs on .mochi files; earlier layouts removed.
@@ -315,6 +345,8 @@
   !insertmacro MochiWriteItem "SystemFileAssociations\.mochi" "MochiExtractToFolder" "Extract to a new folder" "--extract-to-folder"
   ; Older versions of the DLL (locked ones are renamed aside and deleted at restart).
   !insertmacro MochiSweepShellExt "${MOCHI_SHELLEXT_DLL}"
+  ; The Windows 11 top-level menu (Windows 11 only; a failure leaves the classic menu).
+  !insertmacro MochiMenuPackage "Register"
   ; The CLI's folder on the user's PATH (an update finds it there already), and its path
   ; registered where programs can look it up.
   !insertmacro MochiPathAdd
@@ -341,6 +373,11 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; Before the files go: the script and the certificate it removes are in $INSTDIR. An
+  ; update keeps the package; the new install re-registers it.
+  ${If} $UpdateMode <> 1
+    !insertmacro MochiMenuPackage "Unregister"
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

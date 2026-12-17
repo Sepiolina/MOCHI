@@ -1,6 +1,6 @@
 [package]
 name = "mochi-shellext"
-description = "The Windows Explorer context-menu handler (classic IContextMenu, in-process COM DLL): \"Add to archive...\" and a dynamic Add to \"<Name>.mochi\". Empty on every other platform."
+description = "The Windows Explorer context-menu handler (classic IContextMenu and, for the Windows 11 top-level menu, IExplorerCommand; in-process COM DLL): \"Add to archive...\" and a dynamic Add to \"<Name>.mochi\". Empty on every other platform."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

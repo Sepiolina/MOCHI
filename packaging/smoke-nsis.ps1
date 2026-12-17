@@ -86,6 +86,14 @@ $shortPath = "C:\smoke-a;%USERPROFILE%\smoke-b"
 # installer must leave it exactly as it is (packaging/nsis/hooks.nsh, MochiReadPath).
 $longPath = (@("C:\smoke-x") + (1..60 | ForEach-Object { "C:\smoke\a\long\folder\name$_" })) -join ";"
 
+# Whether MOCHI's Windows 11 menu package is registered for this user. Asked of Windows
+# PowerShell, whose Appx module works in every edition.
+function Test-MenuPackage {
+  $out = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command `
+    "if (Get-AppxPackage -Name MOCHI.ExplorerMenu) { 'yes' } else { 'no' }"
+  return ($out -join "").Trim() -eq "yes"
+}
+
 function Assert-NothingRegistered($when) {
   foreach ($k in $verbKeys + $legacyKeys + @("MOCHI.Archive", "MOCHI.Foreign")) {
     if (Test-ClassKey $k) { Fail "$when : HKCU\Software\Classes\$k exists" }
@@ -245,6 +253,34 @@ if (-not `$o) { exit 4 }
     if ($fc -ne "`"$exePath`" --open -- `"%1`"") { Fail "MOCHI.Foreign command is '$fc'" }
   } elseif (Test-ClassKey "MOCHI.Foreign") { Fail "MOCHI.Foreign exists though the opt-in was not asked for" }
 
+  # The Windows 11 menu (owner decision 2026-12-17): when the installer carries the signed
+  # sparse package (CI builds it with a throwaway certificate), the package, its public
+  # certificate and the script that registers them sit next to the app; on build 22000 or
+  # later the package is registered for this user and the certificate is in the machine's
+  # Trusted People (the runner is an administrator with no UAC prompt; a client asks once). Explorer drawing the entries is on the release
+  # checklist: a runner cannot show Explorer's menu.
+  $menuMsix = Join-Path $dir "mochi-menu.msix"
+  $menuCer = Join-Path $dir "mochi-menu.cer"
+  $menuThumb = $null
+  if (Test-Path $menuMsix) {
+    foreach ($f in $menuCer, (Join-Path $dir "menu-register.ps1")) {
+      if (-not (Test-Path $f)) { Fail "$f missing next to mochi-menu.msix" }
+    }
+    $menuThumb = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($menuCer).Thumbprint
+    if ([Environment]::OSVersion.Version.Build -ge 22000) {
+      if (-not (Test-MenuPackage)) {
+        # What the installer's hidden run logged, then the script again here.
+        $regLog = Join-Path ([System.IO.Path]::GetTempPath()) "mochi-menu-register.log"
+        if (Test-Path $regLog) { Get-Content $regLog } else { Write-Host "no ${regLog}: the installer did not run menu-register.ps1" }
+        & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass `
+          -File (Join-Path $dir "menu-register.ps1") -Action Register
+        Fail "the Windows 11 menu package is not registered after install (script exit $LASTEXITCODE, output above)"
+      }
+      if (-not (Test-Path "Cert:\LocalMachine\TrustedPeople\$menuThumb")) { Fail "the menu certificate is not in the machine's Trusted People" }
+    }
+    if (Test-Path "Cert:\LocalMachine\Root\$menuThumb") { Fail "the menu certificate was made a trusted root" }
+  } elseif ($env:MOCHI_MENU_REQUIRED -eq "1") { Fail "this build should carry the Windows 11 menu package" }
+
   # NSIS uninstallers copy themselves to %TEMP% and return at once; /S plus
   # _?= keeps it in-process so -Wait works (the directory is then left empty).
   $u = Start-Process -FilePath $uninst -ArgumentList "/S", "_?=$dir" -Wait -PassThru
@@ -256,6 +292,8 @@ if (-not `$o) { exit 4 }
   if ($path -ne $StartPath) { Fail "user Path after uninstall is '$path', expected it restored to '$StartPath'" }
   if (Test-Path $guideIndex) { Fail "user guide still present after uninstall" }
   if (Test-Path $dll) { Fail "$dll still present after uninstall" }
+  if (Test-MenuPackage) { Fail "the Windows 11 menu package is still registered after uninstall" }
+  if ($menuThumb -and (Test-Path "Cert:\LocalMachine\TrustedPeople\$menuThumb")) { Fail "the menu certificate is still trusted after uninstall" }
   Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
   # Uninstall removes every key and association it added (plan D6).
   Assert-NothingRegistered "after uninstall"

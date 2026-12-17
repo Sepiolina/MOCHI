@@ -111,7 +111,9 @@ async function openIt() {
   return { user, calls };
 }
 
-const itemNames = () => screen.getAllByRole("menuitem").map((i) => i.textContent);
+// Each item's name as announced: the strip's icon buttons are named by their full label.
+const itemNames = () =>
+  screen.getAllByRole("menuitem").map((i) => i.getAttribute("aria-label") ?? i.querySelector(".menu-label")?.textContent);
 
 test("the webview's own menu is suppressed except in text fields", () => {
   const off = suppressNativeMenu();
@@ -143,7 +145,11 @@ test("a right-click on a row selects it and opens the menu with its items", asyn
   const rows = screen.getAllByTestId("entry");
   fireEvent.contextMenu(rows[1] as HTMLElement);
   const menu = await screen.findByRole("menu");
-  expect(itemNames()).toEqual(["Select all", "Copy full names", "Extract to...", "Add files...", "Delete"]);
+  // Windows 11's layout: Copy and Delete as icon buttons along the top, then the rest.
+  expect(itemNames()).toEqual(["Copy full names", "Delete", "Extract to...", "Add files...", "Select all"]);
+  expect(screen.getByTestId("menu-copy-names")).toHaveTextContent("Copy");
+  expect(screen.getByTestId("menu-copy-names").closest(".menu-strip")).toContainElement(screen.getByTestId("menu-delete"));
+  expect(screen.getByTestId("menu-select-all")).toHaveAttribute("aria-keyshortcuts", "Control+A");
   expect(menu).toContainElement(screen.getByTestId("menu-delete"));
   expect(rows[1]).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByTestId("menu-delete")).not.toHaveAttribute("aria-disabled");
@@ -219,12 +225,19 @@ test("the keyboard opens the menu, arrows skip nothing enabled, Enter chooses", 
   rows[1]?.focus();
   await user.keyboard("{Shift>}{F10}{/Shift}");
   await screen.findByRole("menu");
-  expect(screen.getByTestId("menu-select-all")).toHaveFocus();
+  expect(screen.getByTestId("menu-copy-names")).toHaveFocus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByTestId("menu-delete")).toHaveFocus();
   await user.keyboard("{ArrowDown}");
+  expect(screen.getByTestId("menu-extract-to")).toHaveFocus();
+  // Left and right move only across the strip along the top.
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByTestId("menu-extract-to")).toHaveFocus();
+  await user.keyboard("{Home}");
   expect(screen.getByTestId("menu-copy-names")).toHaveFocus();
   await user.keyboard("{End}");
-  expect(screen.getByTestId("menu-delete")).toHaveFocus();
-  await user.keyboard("{Home}{Enter}");
+  expect(screen.getByTestId("menu-select-all")).toHaveFocus();
+  await user.keyboard("{Enter}");
   expect(screen.queryByRole("menu")).toBeNull();
   await waitFor(() => expect(screen.getByTestId("entry-count")).toHaveTextContent("4 selected"));
 });

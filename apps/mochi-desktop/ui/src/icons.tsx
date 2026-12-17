@@ -49,6 +49,26 @@ export function PlusIcon() {
   );
 }
 
+/** Two sheets, one over the other: Copy. */
+export function CopyIcon() {
+  return (
+    <Icon>
+      <rect x="8.5" y="8.5" width="11" height="12" rx="2" />
+      <path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2" />
+    </Icon>
+  );
+}
+
+/** A dashed frame around a tick: Select all. */
+export function SelectAllIcon() {
+  return (
+    <Icon>
+      <rect x="3.5" y="3.5" width="17" height="17" rx="2.5" strokeDasharray="3 2.6" />
+      <path d="m8.5 12.2 2.4 2.4 4.6-4.9" />
+    </Icon>
+  );
+}
+
 export function ExtractIcon() {
   return (
     <Icon>

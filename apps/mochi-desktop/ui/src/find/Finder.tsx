@@ -6,7 +6,7 @@ import { ProgressMeter } from "../a11y/ProgressMeter";
 import { errorText, shortSize } from "../browser/format";
 import { iconKindOf } from "../browser/fileKind";
 import { Name } from "../browser/Name";
-import { CloseIcon, ExtractIcon, FileTypeIcon, FolderIcon, PlusIcon, SearchIcon } from "../icons";
+import { CloseIcon, CopyIcon, ExtractIcon, FileTypeIcon, FolderIcon, OpenIcon, PlusIcon, SearchIcon, ShowFolderIcon } from "../icons";
 import { formatNumber, t, tc, tn } from "../i18n";
 import {
   findCancel,
@@ -485,21 +485,24 @@ export function Finder({
   const openHit = (h: FindHit) => onOpen(h);
   const failWith = (what: string) => (e: unknown) => setError(errorText(what, e));
   const menuItems = (h: FindHit): MenuItem[] => [
-    { id: "find-open", label: t("find.menuOpen"), run: () => openHit(h) },
+    { id: "find-open", label: t("find.menuOpen"), icon: <OpenIcon />, run: () => openHit(h) },
     {
       id: "find-folder",
       label: t("find.menuFolder"),
+      icon: <ShowFolderIcon />,
       run: () => void findShowFolder(h.run, h.archive).catch(failWith(t("find.folderFailed"))),
     },
     {
       id: "find-copy-archive",
       label: t("find.menuCopyArchive"),
+      icon: <CopyIcon />,
       separator: true,
       run: () => void copyNames([h.archive_path]).catch(failWith(t("find.copyFailed"))),
     },
     {
       id: "find-copy-entry",
       label: t("find.menuCopyEntry"),
+      icon: <CopyIcon />,
       run: () => void copyNames([h.path.text]).catch(failWith(t("find.copyFailed"))),
     },
   ];

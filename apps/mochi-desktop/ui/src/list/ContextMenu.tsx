@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 
 import { t } from "../i18n";
+import { CopyIcon, ExtractToIcon, PlusIcon, SelectAllIcon, TrashIcon } from "../icons";
+import type { Shortcut } from "../shell/Shell";
 import { reasonText } from "../shell/availability";
 import type { ActionId, AvailableActions } from "../shell/availability";
 
@@ -14,6 +16,17 @@ export interface MenuItem {
   title?: string | undefined;
   /** Draw a rule above this item. */
   separator?: boolean;
+  /** A small decorative icon before the label (hidden from assistive technology). */
+  icon?: ReactNode;
+  /** The key that does the same without the menu, shown at the item's right edge. */
+  shortcut?: Shortcut;
+  /**
+   * Put the item in the strip of icon buttons along the top of the menu (as the
+   * Windows 11 menu does with Cut, Copy, Rename, Delete). It needs an `icon`;
+   * `short` is the word under it, and `label` stays its accessible name.
+   */
+  quick?: boolean;
+  short?: string;
   run: () => void;
 }
 
@@ -74,7 +87,7 @@ export function useContextMenu() {
  */
 export function ContextMenu({
   at,
-  items,
+  items: given,
   label,
   onClose,
 }: {
@@ -83,6 +96,9 @@ export function ContextMenu({
   label: string;
   onClose: () => void;
 }) {
+  // The strip of icon buttons comes first, so that the arrow keys walk the
+  // menu in the order it is drawn. Items keep their order within each part.
+  const items = [...given.filter((i) => i.quick === true), ...given.filter((i) => i.quick !== true)];
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<MenuState>(at);
   const [active, setActive] = useState(() => Math.max(0, items.findIndex((i) => !i.disabled)));
@@ -164,6 +180,14 @@ export function ContextMenu({
         e.preventDefault();
         move(-1);
         break;
+      case "ArrowLeft":
+      case "ArrowRight":
+        // Across the strip of icon buttons along the top; elsewhere they do nothing.
+        if (items[active]?.quick === true) {
+          e.preventDefault();
+          move(e.key === "ArrowRight" ? 1 : -1);
+        }
+        break;
       case "Home":
         e.preventDefault();
         setActive(Math.max(0, items.findIndex((i) => !i.disabled)));
@@ -191,6 +215,39 @@ export function ContextMenu({
     }
   };
 
+  const button = (item: MenuItem) => {
+    const i = items.indexOf(item);
+    const quick = item.quick === true;
+    return (
+      <button
+        key={item.id}
+        type="button"
+        role="menuitem"
+        className={quick ? "menu-item menu-quick" : "menu-item"}
+        data-testid={`menu-${item.id}`}
+        aria-disabled={item.disabled === true ? true : undefined}
+        aria-label={quick && item.short !== undefined ? item.label : undefined}
+        aria-keyshortcuts={item.shortcut?.aria}
+        title={item.title ?? (quick ? item.label : undefined)}
+        tabIndex={i === active ? 0 : -1}
+        onClick={() => choose(item)}
+        onPointerMove={() => item.disabled !== true && setActive(i)}
+      >
+        <span className="menu-icon" aria-hidden="true">
+          {item.icon}
+        </span>
+        <span className="menu-label">{quick ? (item.short ?? item.label) : item.label}</span>
+        {!quick && item.shortcut !== undefined && (
+          <span className="menu-key" aria-hidden="true">
+            {item.shortcut.shown}
+          </span>
+        )}
+      </button>
+    );
+  };
+  const strip = items.filter((i) => i.quick === true);
+  const rest = items.filter((i) => i.quick !== true);
+
   return (
     <div
       ref={ref}
@@ -202,22 +259,15 @@ export function ContextMenu({
       onKeyDown={onKeyDown}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {items.map((item, i) => (
+      {strip.length > 0 && (
+        <div role="none" className="menu-strip">
+          {strip.map(button)}
+        </div>
+      )}
+      {rest.map((item) => (
         <div key={item.id} role="none">
           {item.separator && <hr />}
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            data-testid={`menu-${item.id}`}
-            aria-disabled={item.disabled === true ? true : undefined}
-            title={item.title}
-            tabIndex={i === active ? 0 : -1}
-            onClick={() => choose(item)}
-            onPointerMove={() => item.disabled !== true && setActive(i)}
-          >
-            {item.label}
-          </button>
+          {button(item)}
         </div>
       ))}
     </div>
@@ -263,23 +313,43 @@ export interface ListActions {
  * are disabled, announced as disabled, and say why in their tooltip.
  */
 export function listMenuItems(a: ListActions): MenuItem[] {
-  const item = (id: string, label: string, action: ActionId, run: () => void, separator = false): MenuItem => {
+  const item = (
+    id: string,
+    label: string,
+    action: ActionId,
+    run: () => void,
+    more: Partial<Pick<MenuItem, "icon" | "shortcut" | "quick" | "short" | "separator">>,
+  ): MenuItem => {
     const avail = a.available[action];
     return {
       id,
       label,
       disabled: !avail.enabled,
       title: avail.reason === null ? undefined : reasonText(avail.reason),
-      separator,
       run,
+      ...more,
     };
   };
+  // Laid out like the Windows 11 Explorer menu: Copy and Delete as icon buttons
+  // along the top, then the other actions with their icons and keys.
   return [
-    item("select-all", t("menu.selectAll"), "selectAll", a.selectAll),
-    item("copy-names", t("menu.copyNames"), "copyNames", a.copyNames),
-    item("extract-to", t("menu.extractTo"), "extractTo", a.extractTo),
-    item("add", t("menu.add"), "add", a.add, true),
-    item("delete", t("menu.delete"), "remove", a.remove),
+    item("copy-names", t("menu.copyNames"), "copyNames", a.copyNames, {
+      icon: <CopyIcon />,
+      quick: true,
+      short: t("menu.copy"),
+    }),
+    item("delete", t("menu.delete"), "remove", a.remove, {
+      icon: <TrashIcon />,
+      quick: true,
+      shortcut: { shown: "Delete", aria: "Delete" },
+    }),
+    item("extract-to", t("menu.extractTo"), "extractTo", a.extractTo, { icon: <ExtractToIcon /> }),
+    item("add", t("menu.add"), "add", a.add, { icon: <PlusIcon /> }),
+    item("select-all", t("menu.selectAll"), "selectAll", a.selectAll, {
+      icon: <SelectAllIcon />,
+      separator: true,
+      shortcut: { shown: "Ctrl+A", aria: "Control+A" },
+    }),
   ];
 }
 

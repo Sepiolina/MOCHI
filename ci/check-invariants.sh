@@ -168,7 +168,7 @@ hits=$(awk '
     }
     for (k=7;k>0;k--) w[k]=w[k-1]; w[0]=line }' \
   crates/mochi-foreign/src/rarfmt.rs crates/mochi-foreign/src/jobobject.rs crates/mochi-sys/src/lib.rs \
-  crates/mochi-shellext/src/shell.rs || true)
+  crates/mochi-shellext/src/shell.rs crates/mochi-shellext/src/explorer.rs || true)
 [ -n "$hits" ] && report "unsafe without a SAFETY comment in the preceding lines (mochi-foreign / mochi-sys / mochi-shellext)" "$hits"
 #     (f2) `unsafe` is allowed only in mochi-foreign (above) and mochi-sys, the
 #     Win32 calls mochi-core may not make itself: the no-replace move and the
@@ -176,13 +176,14 @@ hits=$(awk '
 #     and the file identity that checks its path (owner decision 2026-10-20,
 #     spec B.2.17), and mochi-shellext, the Explorer context-menu COM DLL
 #     (owner decision 2026-10-20, O10), whose unsafe is the COM boundary and
-#     lives only in src/shell.rs. Library and app sources only;
+#     lives only in src/shell.rs and, for the Windows 11 menu's IExplorerCommand
+#     (owner decision 2026-12-17, O10 amendment), src/explorer.rs. Library and app sources only;
 #     the testkit's counting allocator example and the fuzz targets are not
 #     shipped.
 hits=$(grep -rnE --include='*.rs' '\bunsafe\b' crates/*/src apps/mochi-desktop/src-tauri/src 2>/dev/null \
-        | grep -vE '^crates/mochi-foreign/src/(rarfmt|jobobject)\.rs:|^crates/mochi-sys/src/lib\.rs:|^crates/mochi-shellext/src/shell\.rs:' \
+        | grep -vE '^crates/mochi-foreign/src/(rarfmt|jobobject)\.rs:|^crates/mochi-sys/src/lib\.rs:|^crates/mochi-shellext/src/(shell|explorer)\.rs:' \
         | grep -vE '^[^:]+:[0-9]+:\s*(//|\*)' || true)
-[ -n "$hits" ] && report "unsafe outside mochi-foreign's rarfmt.rs / jobobject.rs, mochi-sys/src/lib.rs and mochi-shellext/src/shell.rs (AGENTS.md)" "$hits"
+[ -n "$hits" ] && report "unsafe outside mochi-foreign's rarfmt.rs / jobobject.rs, mochi-sys/src/lib.rs and mochi-shellext/src/shell.rs / explorer.rs (AGENTS.md)" "$hits"
 grep -q 'deny(unsafe_op_in_unsafe_fn)' crates/mochi-sys/src/lib.rs \
   || report "mochi-sys must keep #![deny(unsafe_op_in_unsafe_fn)]" "crates/mochi-sys/src/lib.rs"
 grep -q 'deny(unsafe_op_in_unsafe_fn)' crates/mochi-shellext/src/lib.rs \

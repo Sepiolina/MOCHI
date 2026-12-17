@@ -67,6 +67,21 @@ if [ "$kind" = nsis ]; then
   test -f target/release/mochi_shellext.dll
 fi
 
+# 3c'. Windows only: the signed sparse package that puts the same DLL's entries at the top
+# level of the Windows 11 Explorer menu (owner decision 2026-12-17, O10 amendment;
+# packaging/msix/). Built only when MOCHI_MENU_CERT_PFX and MOCHI_MENU_CERT_PASSWORD are
+# set (the release workflow, and the CI rehearsal with a throwaway certificate); without
+# them the installer simply has no package and the menu stays under "Show more options".
+menu=target/packaging/menu
+rm -rf "$menu"
+if [ "$kind" = nsis ]; then
+  menu_version=$(python3 -I -c "import json;print(json.load(open('apps/mochi-desktop/src-tauri/tauri.conf.json'))['version'])")
+  require=()
+  [ "${MOCHI_MENU_REQUIRED:-0}" = 1 ] && require=(-Require)
+  powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File packaging/msix/build-menu-package.ps1 \
+    -Version "$menu_version" -OutDir "$menu" "${require[@]}"
+fi
+
 # 3c. The user guide (audit F8): docs/user converted to static, offline HTML. It is installed as
 # the resource `guide/` (NSIS: <install dir>\guide\; deb: /usr/lib/MOCHI/guide/), which is where
 # Help, User guide looks (apps/mochi-desktop/src-tauri/src/help.rs, GUIDE_RESOURCE). The smoke
@@ -76,9 +91,9 @@ rm -rf "$guide"
 python3 -I packaging/guide.py "$guide"
 
 # 4. Overlay config: ship the list, the guide, the helper and the CLI inside the installer (merged over tauri.conf.json).
-python3 - "$kind" "$licenses" "$guide" <<'PY'
+python3 - "$kind" "$licenses" "$guide" "$menu" <<'PY'
 import json, os, sys
-kind, lic, guide = sys.argv[1], sys.argv[2], sys.argv[3]
+kind, lic, guide, menu = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 rel = os.path.relpath(lic, "apps/mochi-desktop/src-tauri").replace(os.sep, "/")
 guide_rel = os.path.relpath(guide, "apps/mochi-desktop/src-tauri").replace(os.sep, "/")
 if kind == "nsis":  # next to the exe: <install dir>\licenses\
@@ -87,6 +102,14 @@ if kind == "nsis":  # next to the exe: <install dir>\licenses\
     cli_rel = os.path.relpath("target/release/mochi.exe", "apps/mochi-desktop/src-tauri").replace(os.sep, "/")
     bundle = {"resources": {rel: "licenses/THIRD-PARTY-LICENSES.txt", guide_rel: "guide", dll_rel: f"mochi-shellext-{version}.dll",
                             cli_rel: "bin/mochi.exe"}}
+    # The Windows 11 menu package, its public certificate and the script that registers
+    # them, next to the app (the package's external location is the install folder).
+    if os.path.isfile(os.path.join(menu, "mochi-menu.msix")):
+        for name in ("mochi-menu.msix", "mochi-menu.cer"):
+            src = os.path.relpath(os.path.join(menu, name), "apps/mochi-desktop/src-tauri").replace(os.sep, "/")
+            bundle["resources"][src] = name
+        reg = os.path.relpath("packaging/msix/menu-register.ps1", "apps/mochi-desktop/src-tauri").replace(os.sep, "/")
+        bundle["resources"][reg] = "menu-register.ps1"
     bundle["externalBin"] = ["binaries/mochi-foreign-helper"]
 else:  # Debian convention
     bundle = {"resources": {guide_rel: "guide"}, "linux": {"deb": {"files": {"/usr/share/doc/mochi/THIRD-PARTY-LICENSES.txt": rel}}}}

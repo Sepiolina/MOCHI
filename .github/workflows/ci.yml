@@ -614,6 +614,14 @@ jobs:
         run: |
           cargo install cargo-about --version 0.9.2 --locked --features cli
           cargo install tauri-cli --version 2.12.2 --locked
+      - name: Throwaway certificate for the Windows 11 menu package (rehearsal)
+        # A self-signed certificate made here and discarded with the runner (never the
+        # owner's), so that every PR builds, signs and installs the sparse package.
+        if: matrix.bundle == 'nsis'
+        shell: pwsh
+        run: |
+          packaging\msix\new-menu-certificate.ps1 -OutDir "$env:RUNNER_TEMP\menu-cert" -Throwaway
+          "MOCHI_MENU_REQUIRED=1" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Build the installer (license list, UI, bundle)
         shell: bash
         run: packaging/build-installer.sh ${{ matrix.bundle }}

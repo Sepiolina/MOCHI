@@ -190,6 +190,10 @@ pub fn archive_stem(items: &[Item]) -> String {
 /// Menu text for "Add to <Name>.mochi". `&` is doubled because a menu reads a
 /// single one as an accelerator marker.
 pub fn add_now_label(items: &[Item], lang: Lang) -> String {
+    add_now_text(items, lang, true)
+}
+
+fn add_now_text(items: &[Item], lang: Lang, classic: bool) -> String {
     let stem = archive_stem(items);
     let shown = if stem.chars().count() > MAX_LABEL_NAME {
         let head: String = stem.chars().take(MAX_LABEL_NAME - 1).collect();
@@ -198,7 +202,58 @@ pub fn add_now_label(items: &[Item], lang: Lang) -> String {
         stem
     };
     let (before, after) = lang.add_now_frame();
-    format!("{before}{}{after}", shown.replace('&', "&&"))
+    let shown = if classic {
+        shown.replace('&', "&&")
+    } else {
+        shown
+    };
+    format!("{before}{shown}{after}")
+}
+
+/// One entry of the Windows 11 menu (`explorer.rs`). Each is its own
+/// `IExplorerCommand` class, registered by the sparse package
+/// (`packaging/msix/AppxManifest.xml.in`): the same three entries as the classic
+/// menu, flat (O10), at the top level of the Windows 11 menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command {
+    Panel,
+    Now,
+    Find,
+}
+
+impl Command {
+    /// The verb the app is started with.
+    pub fn verb(self) -> &'static str {
+        match self {
+            Command::Panel => VERB_PANEL,
+            Command::Now => VERB_NOW,
+            Command::Find => VERB_FIND,
+        }
+    }
+
+    /// The entry's text for `items`, or `None` when it is hidden: no items, or
+    /// Find without a folder among them. Windows 11 draws the text as is, so an
+    /// `&` in a name is not doubled here. Add is registered only on files and
+    /// folders, never on a folder's background, so the background (whose one
+    /// item is the open folder) shows Find alone, as the classic menu does.
+    pub fn title(self, items: &[Item], lang: Lang) -> Option<String> {
+        if items.is_empty() {
+            return None;
+        }
+        match self {
+            Command::Panel => Some(lang.panel_label().to_owned()),
+            Command::Now => Some(add_now_text(items, lang, false)),
+            Command::Find => find_entry(items, lang).map(|e| e.label),
+        }
+    }
+
+    /// What the app is given: the whole selection for Add, the folders for Find.
+    pub fn paths(self, items: &[Item]) -> Vec<PathBuf> {
+        match self {
+            Command::Find => find_paths(items),
+            _ => items.iter().map(|i| i.path.clone()).collect(),
+        }
+    }
 }
 
 /// The arguments after the program name: `VERB -- PATH...`. `--` ends the
@@ -225,6 +280,40 @@ mod tests {
         Item {
             path: PathBuf::from(p),
             is_dir: true,
+        }
+    }
+
+    #[test]
+    fn windows_11_entries_match_the_classic_ones() {
+        let files = [file("/x/a&b.txt")];
+        assert_eq!(
+            Command::Panel.title(&files, Lang::En).as_deref(),
+            Some("Add to archive...")
+        );
+        // Windows 11 draws an `&` as is; the classic menu needs it doubled.
+        assert_eq!(
+            Command::Now.title(&files, Lang::En).as_deref(),
+            Some("Add to \"a&b.mochi\"")
+        );
+        assert_eq!(add_now_label(&files, Lang::En), "Add to \"a&&b.mochi\"");
+        assert_eq!(
+            Command::Find.title(&files, Lang::En),
+            None,
+            "no folder: Find is hidden"
+        );
+        let mixed = [file("/x/a.txt"), dir("/x/photos")];
+        assert_eq!(
+            Command::Find.title(&mixed, Lang::En).as_deref(),
+            Some(FIND_LABEL)
+        );
+        assert_eq!(
+            Command::Find.paths(&mixed),
+            vec![PathBuf::from("/x/photos")]
+        );
+        assert_eq!(Command::Now.paths(&mixed).len(), 2);
+        assert_eq!(Command::Now.verb(), VERB_NOW);
+        for c in [Command::Panel, Command::Now, Command::Find] {
+            assert_eq!(c.title(&[], Lang::En), None);
         }
     }
 

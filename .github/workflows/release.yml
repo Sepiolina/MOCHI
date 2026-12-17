@@ -43,10 +43,15 @@ jobs:
         env:
           KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          MENU_PFX: ${{ secrets.MOCHI_MENU_CERT_PFX }}
+          MENU_PASSWORD: ${{ secrets.MOCHI_MENU_CERT_PASSWORD }}
         run: |
           missing=""
           [ -n "$KEY" ] || missing="$missing TAURI_SIGNING_PRIVATE_KEY"
           [ -n "$PASSWORD" ] || missing="$missing TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+          # The Windows 11 menu package's signing certificate (owner decision 2026-12-17).
+          [ -n "$MENU_PFX" ] || missing="$missing MOCHI_MENU_CERT_PFX"
+          [ -n "$MENU_PASSWORD" ] || missing="$missing MOCHI_MENU_CERT_PASSWORD"
           if [ -n "$missing" ]; then
             echo "::error title=Updater signing secrets are missing::Add the repository secret(s):$missing (Settings > Secrets and variables > Actions). Nothing was built. See docs/dev/packaging.md, section Releasing."
             exit 1
@@ -119,6 +124,10 @@ jobs:
           MOCHI_UPDATER_ARTIFACTS: "1"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Windows: the signed Windows 11 menu package must be in the installer.
+          MOCHI_MENU_REQUIRED: "1"
+          MOCHI_MENU_CERT_PFX: ${{ secrets.MOCHI_MENU_CERT_PFX }}
+          MOCHI_MENU_CERT_PASSWORD: ${{ secrets.MOCHI_MENU_CERT_PASSWORD }}
         run: packaging/build-installer.sh ${{ matrix.bundle }}
       - name: Check that each installer has a signature naming this version
         shell: bash

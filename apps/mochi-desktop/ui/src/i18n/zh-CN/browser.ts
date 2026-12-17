@@ -82,6 +82,7 @@ export const browser = {
   "menu.label": "项目",
   "menu.selectAll": "全选",
   "menu.copyNames": "复制完整名称",
+  "menu.copy": "复制",
   "menu.extractTo": "解压到…",
   "menu.add": "添加文件…",
   "menu.delete": "删除",

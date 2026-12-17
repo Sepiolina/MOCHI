@@ -123,7 +123,13 @@ describe("passphrases, rekey, recovery record, and search", () => {
   });
 
   it("reopens it: a wrong passphrase is 'did not open', not damage; the right one opens", async () => {
-    await $('[data-testid="close-archive"]').click();
+    // Close is disabled while the window is still busy with the vault it just created
+    // (WebKitGTK then refuses the click as "not interactable"): wait for it, and for the
+    // start screen, before opening the vault again.
+    const close = await $('[data-testid="close-archive"]');
+    await close.waitForEnabled({ timeout: 30_000 });
+    await close.click();
+    await $('[data-testid="start-screen"]').waitForExist();
     queuePicks(vault);
     await $('[data-testid="open-archive"]').click();
     await $('[data-testid="unlock-panel"]').waitForExist();

@@ -26,7 +26,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleFileNameW;
 use windows::Win32::System::Ole::{ReleaseStgMedium, CF_HDROP};
-use windows::Win32::System::Registry::HKEY;
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegOpenKeyExW, HKEY, HKEY_CLASSES_ROOT, KEY_READ,
+};
 use windows::Win32::System::SystemServices::{DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
@@ -35,13 +37,13 @@ use windows::Win32::UI::Shell::{
     GCS_HELPTEXTW, GCS_VALIDATEA, GCS_VALIDATEW, GCS_VERBA, GCS_VERBW, HDROP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, DrawIconEx, GetSystemMetrics, InsertMenuItemW, DI_NORMAL, HICON, HMENU,
-    MENUITEMINFOW, MFT_STRING, MIIM_BITMAP, MIIM_FTYPE, MIIM_ID, MIIM_STRING, SM_CXSMICON,
-    SM_CYSMICON,
+    CreatePopupMenu, DestroyIcon, DestroyMenu, DrawIconEx, GetSystemMetrics, InsertMenuItemW,
+    DI_NORMAL, HICON, HMENU, MENUITEMINFOW, MFT_STRING, MIIM_BITMAP, MIIM_FTYPE, MIIM_ID,
+    MIIM_STRING, MIIM_SUBMENU, SM_CXSMICON, SM_CYSMICON,
 };
 
 use crate::explorer;
-use crate::plan::{self, Command as Win11Command, Item};
+use crate::plan::{self, Item, Menu as Win11Menu};
 
 /// The class id registered by `packaging/nsis/hooks.nsh` (MOCHI_SHELLEXT_CLSID).
 const CLSID_MOCHI_MENU: GUID = GUID::from_u128(0x508772cd_d924_4b90_8b87_37fd5d593932);
@@ -103,7 +105,7 @@ pub unsafe extern "system" fn DllGetClassObject(
         // The classic menu's class, or one of the Windows 11 entries (`explorer.rs`).
         let command = if clsid == CLSID_MOCHI_MENU {
             None
-        } else if let Some(c) = explorer::command_for(&clsid) {
+        } else if let Some(c) = explorer::menu_for(&clsid) {
             Some(c)
         } else {
             return CLASS_E_CLASSNOTAVAILABLE;
@@ -133,7 +135,7 @@ pub extern "system" fn DllCanUnloadNow() -> HRESULT {
 #[implement(IClassFactory)]
 struct Factory {
     /// `None`: the classic menu (`MochiMenu`); otherwise a Windows 11 entry.
-    command: Option<Win11Command>,
+    command: Option<Win11Menu>,
 }
 
 impl IClassFactory_Impl for Factory_Impl {
@@ -328,6 +330,35 @@ impl IShellExtInit_Impl for MochiMenu_Impl {
     }
 }
 
+/// Where Windows lists a packaged COM class registered for this user: present
+/// for the Windows 11 menu's class once its package is registered
+/// (`packaging/msix/menu-register.ps1`), gone once it is removed.
+const WIN11_MENU_CLASS_INDEX: &str =
+    "PackagedCom\\ClassIndex\\{6F2C0776-FED0-45D0-8A0A-540E883BA59C}";
+
+/// Whether the packaged Windows 11 "MOCHI" entry is registered. If it cannot be
+/// told, `false`: a duplicate entry is better than none.
+fn win11_menu_registered() -> bool {
+    let path = wide(WIN11_MENU_CLASS_INDEX);
+    let mut key = HKEY::default();
+    // SAFETY: `path` is NUL-terminated; `key` receives the opened handle.
+    let opened = unsafe {
+        RegOpenKeyExW(
+            HKEY_CLASSES_ROOT,
+            PCWSTR(path.as_ptr()),
+            None,
+            KEY_READ,
+            &mut key,
+        )
+    };
+    if opened.is_err() {
+        return false;
+    }
+    // SAFETY: `key` was opened above and is closed once.
+    let _ = unsafe { RegCloseKey(key) };
+    true
+}
+
 /// The cached menu bitmap: 0 = not tried yet, -1 = tried and failed (no icon
 /// in the menu), otherwise an `HBITMAP`. One per process, freed on DLL unload.
 static MENU_BITMAP: AtomicIsize = AtomicIsize::new(0);
@@ -519,10 +550,20 @@ impl IContextMenu_Impl for MochiMenu_Impl {
             if rows.is_empty() {
                 return none;
             }
-            let icon = menu_icon();
+            // On Windows 11 the packaged "MOCHI" entry (explorer.rs) is shown in
+            // "Show more options" as well: adding ours there too would list MOCHI twice.
+            if win11_menu_registered() {
+                return none;
+            }
+            // SAFETY: a fresh, empty popup menu. It becomes the "MOCHI" entry's
+            // submenu below and is destroyed with the shell's menu; if inserting
+            // it fails, it is destroyed here.
+            let Ok(sub) = (unsafe { CreatePopupMenu() }) else {
+                return none;
+            };
             for (n, entry) in rows.iter().enumerate() {
                 let mut text = wide(&entry.label);
-                let mut mii = MENUITEMINFOW {
+                let mii = MENUITEMINFOW {
                     cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
                     fMask: MIIM_FTYPE | MIIM_ID | MIIM_STRING,
                     fType: MFT_STRING,
@@ -530,18 +571,37 @@ impl IContextMenu_Impl for MochiMenu_Impl {
                     dwTypeData: PWSTR(text.as_mut_ptr()),
                     ..Default::default()
                 };
-                if let Some(bitmap) = icon {
-                    mii.fMask |= MIIM_BITMAP;
-                    mii.hbmpItem = bitmap;
-                }
-                // SAFETY: `menu` is the shell's live menu; `mii` is fully
-                // initialised, `text` is NUL-terminated and outlives the call,
-                // which copies it. The bitmap is owned by the DLL-wide cache and
-                // stays alive until the DLL unloads.
-                let added = unsafe { InsertMenuItemW(menu, index + n as u32, true, &mii) };
-                if added.is_err() {
+                // SAFETY: `sub` is our live popup menu; `mii` is fully initialised,
+                // `text` is NUL-terminated and outlives the call, which copies it.
+                if unsafe { InsertMenuItemW(sub, n as u32, true, &mii) }.is_err() {
+                    // SAFETY: `sub` is ours and not attached to any menu yet.
+                    let _ = unsafe { DestroyMenu(sub) };
                     return none;
                 }
+            }
+            // One "MOCHI" entry with the icon and the rows as its submenu, as in
+            // the Windows 11 menu.
+            let mut title = wide(plan::WIN11_MENU_TITLE);
+            let mut mii = MENUITEMINFOW {
+                cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
+                fMask: MIIM_FTYPE | MIIM_STRING | MIIM_SUBMENU,
+                fType: MFT_STRING,
+                hSubMenu: sub,
+                dwTypeData: PWSTR(title.as_mut_ptr()),
+                ..Default::default()
+            };
+            if let Some(bitmap) = menu_icon() {
+                mii.fMask |= MIIM_BITMAP;
+                mii.hbmpItem = bitmap;
+            }
+            // SAFETY: `menu` is the shell's live menu; `mii` is fully initialised,
+            // `title` is NUL-terminated and outlives the call, which copies it.
+            // The shell's menu then owns `sub`. The bitmap is owned by the
+            // DLL-wide cache and stays alive until the DLL unloads.
+            if unsafe { InsertMenuItemW(menu, index, true, &mii) }.is_err() {
+                // SAFETY: `sub` was not attached, so it is still ours.
+                let _ = unsafe { DestroyMenu(sub) };
+                return none;
             }
             // MAKE_HRESULT(SEVERITY_SUCCESS, FACILITY_NULL, number of ids used).
             HRESULT(plan::ids_used(&rows) as i32)

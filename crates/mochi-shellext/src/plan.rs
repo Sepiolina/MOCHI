@@ -109,10 +109,10 @@ pub struct Entry {
     pub label: String,
 }
 
-/// The rows in the order they are inserted: both at the top level of the
-/// classic menu (never in a submenu), "Add to archive..." directly followed by
-/// Add to "<Name>.mochi", so they sit next to each other. Both carry the MOCHI
-/// icon when the handler can load it (`shell.rs`). No items, no rows.
+/// The rows in the order they are inserted into the classic menu's "MOCHI"
+/// submenu (`shell.rs` puts one "MOCHI" entry with the icon at the top level,
+/// like the Windows 11 menu): "Add to archive..." directly followed by
+/// Add to "<Name>.mochi". No items, no rows.
 pub fn menu_entries(items: &[Item], lang: Lang) -> Vec<Entry> {
     if items.is_empty() {
         return Vec::new();
@@ -210,10 +210,41 @@ fn add_now_text(items: &[Item], lang: Lang, classic: bool) -> String {
     format!("{before}{shown}{after}")
 }
 
-/// One entry of the Windows 11 menu (`explorer.rs`). Each is its own
-/// `IExplorerCommand` class, registered by the sparse package
-/// (`packaging/msix/AppxManifest.xml.in`): the same three entries as the classic
-/// menu, flat (O10), at the top level of the Windows 11 menu.
+/// Text of the Windows 11 menu's one top-level entry, which opens the MOCHI
+/// submenu. The product name: the same in every language.
+pub const WIN11_MENU_TITLE: &str = "MOCHI";
+
+/// The Windows 11 menu's top-level entry (`explorer.rs`): "MOCHI", with the
+/// app's icon, opening a submenu of [`Command`]s, as WinRAR's does. Windows 11
+/// groups several entries of one package under its name anyway, without an
+/// icon, so MOCHI draws that one entry itself (owner request 2026-12-17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Menu {
+    /// Files and folders: the Add entries, and Find when a folder is selected.
+    Selection,
+    /// A folder's background: Find alone, as in the classic menu.
+    Background,
+}
+
+impl Menu {
+    /// The submenu's entries in order, before hiding the ones that do not apply.
+    pub fn commands(self) -> &'static [Command] {
+        match self {
+            Menu::Selection => &[Command::Panel, Command::Now, Command::Find],
+            Menu::Background => &[Command::Find],
+        }
+    }
+
+    /// Whether the top-level entry is shown: when any of its entries is.
+    pub fn shown(self, items: &[Item], lang: Lang) -> bool {
+        self.commands()
+            .iter()
+            .any(|c| c.title(items, lang).is_some())
+    }
+}
+
+/// One entry of the MOCHI submenu in the Windows 11 menu (`explorer.rs`): the
+/// same three entries as the classic menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
     Panel,
@@ -281,6 +312,20 @@ mod tests {
             path: PathBuf::from(p),
             is_dir: true,
         }
+    }
+
+    #[test]
+    fn windows_11_menu_is_one_entry_with_a_submenu() {
+        assert_eq!(
+            Menu::Selection.commands(),
+            &[Command::Panel, Command::Now, Command::Find]
+        );
+        assert_eq!(Menu::Background.commands(), &[Command::Find]);
+        assert!(Menu::Selection.shown(&[file("/x/a.txt")], Lang::En));
+        // The background's one item is the open folder: Find, never Add.
+        assert!(Menu::Background.shown(&[dir("/x/photos")], Lang::En));
+        assert!(!Menu::Background.shown(&[file("/x/a.txt")], Lang::En));
+        assert!(!Menu::Selection.shown(&[], Lang::En));
     }
 
     #[test]

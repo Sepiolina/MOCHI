@@ -88,6 +88,14 @@ $longPath = (@("C:\smoke-x") + (1..60 | ForEach-Object { "C:\smoke\a\long\folder
 
 # Whether MOCHI's Windows 11 menu package is registered for this user. Asked of Windows
 # PowerShell, whose Appx module works in every edition.
+# The key the classic handler (crates/mochi-shellext/src/shell.rs, win11_menu_registered)
+# reads to stay out of "Show more options" while the packaged entry is shown there.
+function Test-Win11MenuClass {
+  $k = [Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey("PackagedCom\ClassIndex\{6F2C0776-FED0-45D0-8A0A-540E883BA59C}")
+  if ($k) { $k.Close(); return $true }
+  return $false
+}
+
 function Test-MenuPackage {
   $out = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command `
     "if (Get-AppxPackage -Name MOCHI.ExplorerMenu) { 'yes' } else { 'no' }"
@@ -277,6 +285,9 @@ if (-not `$o) { exit 4 }
         Fail "the Windows 11 menu package is not registered after install (script exit $LASTEXITCODE, output above)"
       }
       if (-not (Test-Path "Cert:\LocalMachine\TrustedPeople\$menuThumb")) { Fail "the menu certificate is not in the machine's Trusted People" }
+      # The classic menu handler (shell.rs) adds nothing while this key is there, because
+      # "Show more options" then lists the packaged MOCHI entry itself.
+      if (-not (Test-Win11MenuClass)) { Fail "PackagedCom\ClassIndex has no entry for the Windows 11 menu class after install" }
     }
     if (Test-Path "Cert:\LocalMachine\Root\$menuThumb") { Fail "the menu certificate was made a trusted root" }
   } elseif ($env:MOCHI_MENU_REQUIRED -eq "1") { Fail "this build should carry the Windows 11 menu package" }
@@ -293,6 +304,7 @@ if (-not `$o) { exit 4 }
   if (Test-Path $guideIndex) { Fail "user guide still present after uninstall" }
   if (Test-Path $dll) { Fail "$dll still present after uninstall" }
   if (Test-MenuPackage) { Fail "the Windows 11 menu package is still registered after uninstall" }
+  if (Test-Win11MenuClass) { Fail "PackagedCom\ClassIndex still lists the Windows 11 menu class after uninstall" }
   if ($menuThumb -and (Test-Path "Cert:\LocalMachine\TrustedPeople\$menuThumb")) { Fail "the menu certificate is still trusted after uninstall" }
   Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
   # Uninstall removes every key and association it added (plan D6).

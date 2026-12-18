@@ -2,7 +2,7 @@
 <!--
   MOCHI's sparse package for the Windows 11 Explorer menu (owner decision 2026-12-17,
   O10 amendment). It holds no program files: `Add-AppxPackage -ExternalLocation` points
-  it at the install folder, and it only registers the three IExplorerCommand classes of
+  it at the install folder, and it only registers the two top-level IExplorerCommand classes of
   crates/mochi-shellext (src/explorer.rs) with the versioned DLL there. Windows 11 draws
   a packaged IExplorerCommand at the top level of its menu; the classic IContextMenu stays
   registered by hooks.nsh for Windows 10 and for "Show more options".
@@ -44,29 +44,28 @@
       <Extensions>
         <desktop4:Extension Category="windows.fileExplorerContextMenus">
           <desktop4:FileExplorerContextMenus>
-            <!-- Flat, as in the classic menu (O10): Add to archive..., Add to "<Name>.mochi",
-                 and Find in MOCHI archives when the selection holds a folder (the handler
-                 hides it otherwise); Find alone on a folder's background. -->
+            <!-- One top-level entry, "MOCHI" with the app's icon, opening a submenu of
+                 the classic menu's entries (owner request 2026-12-17; Windows 11 would
+                 group separate verbs of one package under its name, without an icon):
+                 Add to archive..., Add to "<Name>.mochi", and Find in MOCHI archives when
+                 a folder is selected (the handler hides what does not apply). On a
+                 folder's background the submenu holds Find alone. -->
             <desktop5:ItemType Type="*">
-              <desktop5:Verb Id="MochiAdd" Clsid="91179b38-184f-47ae-a81f-cd3fef9d37fa" />
-              <desktop5:Verb Id="MochiAddNow" Clsid="41c4b78e-65a1-46a6-bc8d-cf4db9c46123" />
+              <desktop5:Verb Id="MochiMenu" Clsid="6f2c0776-fed0-45d0-8a0a-540e883ba59c" />
             </desktop5:ItemType>
             <desktop5:ItemType Type="Directory">
-              <desktop5:Verb Id="MochiAdd" Clsid="91179b38-184f-47ae-a81f-cd3fef9d37fa" />
-              <desktop5:Verb Id="MochiAddNow" Clsid="41c4b78e-65a1-46a6-bc8d-cf4db9c46123" />
-              <desktop5:Verb Id="MochiFind" Clsid="01654bb7-ff79-436d-903c-c473220c1aa6" />
+              <desktop5:Verb Id="MochiMenu" Clsid="6f2c0776-fed0-45d0-8a0a-540e883ba59c" />
             </desktop5:ItemType>
             <desktop5:ItemType Type="Directory\Background">
-              <desktop5:Verb Id="MochiFind" Clsid="01654bb7-ff79-436d-903c-c473220c1aa6" />
+              <desktop5:Verb Id="MochiMenuBackground" Clsid="b0d117b1-425b-40f7-94c4-0a3f857ecdd4" />
             </desktop5:ItemType>
           </desktop4:FileExplorerContextMenus>
         </desktop4:Extension>
         <com:Extension Category="windows.comServer">
           <com:ComServer>
             <com:SurrogateServer DisplayName="MOCHI Explorer menu">
-              <com:Class Id="91179b38-184f-47ae-a81f-cd3fef9d37fa" Path="mochi-shellext-@APPVERSION@.dll" ThreadingModel="STA" />
-              <com:Class Id="41c4b78e-65a1-46a6-bc8d-cf4db9c46123" Path="mochi-shellext-@APPVERSION@.dll" ThreadingModel="STA" />
-              <com:Class Id="01654bb7-ff79-436d-903c-c473220c1aa6" Path="mochi-shellext-@APPVERSION@.dll" ThreadingModel="STA" />
+              <com:Class Id="6f2c0776-fed0-45d0-8a0a-540e883ba59c" Path="mochi-shellext-@APPVERSION@.dll" ThreadingModel="STA" />
+              <com:Class Id="b0d117b1-425b-40f7-94c4-0a3f857ecdd4" Path="mochi-shellext-@APPVERSION@.dll" ThreadingModel="STA" />
             </com:SurrogateServer>
           </com:ComServer>
         </com:Extension>

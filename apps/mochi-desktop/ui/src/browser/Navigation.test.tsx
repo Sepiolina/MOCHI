@@ -477,6 +477,9 @@ test(".. does not appear in search results", async () => {
   // for the folder listing (and its ".." row) to give way to the search.
   await waitFor(() => expect(screen.queryByTestId("entries")).toBeNull(), { timeout: 3000 });
   expect(upRow()).toBeNull();
+  // The search job starts in an effect after that render: let it start before the
+  // test ends, or it runs after afterEach has cleared the IPC mocks and throws.
+  await waitFor(() => expect(calls.some((c) => c.cmd === "start_job")).toBe(true));
 });
 
 test("the root crumb shows the archive name; each crumb goes to exactly its folder with a full-name tooltip", async () => {

@@ -238,3 +238,31 @@ describe("failures", () => {
     expect(all).not.toMatch(/\b(verified|trusted|safe|secure|backed up|preserved)\b/i);
   });
 });
+
+describe("the update notice", () => {
+  test("a start-up check that finds a newer version shows the notice; hiding it keeps the offer", async () => {
+    backend({ settings: settings({ check_on_start: true }), check: { result: "available", offer: offer() } });
+    render(<Updates />);
+    const notice = await screen.findByTestId("update-notice");
+    expect(notice).toHaveTextContent(t("update.notice", { version: "0.2.0" }));
+    await userEvent.click(screen.getByTestId("update-notice-dismiss"));
+    expect(screen.queryByTestId("update-notice")).toBeNull();
+    expect(screen.getByTestId("update-dialog")).toBeInTheDocument();
+  });
+
+  test("the explicit button shows the offer in Settings only, with no notice", async () => {
+    backend({ check: { result: "available", offer: offer() } });
+    render(<Updates />);
+    await userEvent.click(await screen.findByTestId("update-check"));
+    await screen.findByTestId("update-dialog");
+    expect(screen.queryByTestId("update-notice")).toBeNull();
+  });
+
+  test("Not now in Settings also clears the notice", async () => {
+    backend({ settings: settings({ check_on_start: true }), check: { result: "available", offer: offer() } });
+    render(<Updates />);
+    await screen.findByTestId("update-notice");
+    await userEvent.click(screen.getByTestId("update-later"));
+    expect(screen.queryByTestId("update-notice")).toBeNull();
+  });
+});

@@ -43,4 +43,7 @@ export const update = {
   "update.failOther": "The check for updates did not finish. ({detail})",
   "update.couldNotStart": "could not start",
   "update.unknownError": "unknown error",
+  "update.notice": "MOCHI {version} is available.",
+  "update.noticeView": "View update",
+  "update.noticeDismiss": "Hide this notice",
 } as const;

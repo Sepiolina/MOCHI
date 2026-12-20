@@ -292,7 +292,10 @@ the app's own commands (`get_update_settings`, `set_update_settings`, `check_for
 starts the download as the `install_update` job, and gets **no** `updater:*` permission:
 the request, the signature check, and the install all happen in Rust, so the CSP is
 unchanged. The start-up check is opt-in and off by default; Rust refuses an automatic check
-while it is off. Release notes are remote text and are shown as text only. The decision
+while it is off. When the start-up check finds a newer version, the status bar says so
+("MOCHI <version> is available.") with *View update*, which opens Settings on Updates, and a
+button that hides the notice; the notice itself downloads nothing. Release notes are remote
+text and are shown as text only. The decision
 logic is behind the `Backend` trait and is tested without a network. Endpoint, public key,
 the release workflow, and the owner's steps: `docs/dev/packaging.md`.
 

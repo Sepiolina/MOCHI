@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import type { ForeignArchiveSummary } from "../ipc/foreign";
+import type { SettingsTab } from "../settings/Settings";
 
 /** Which archive the window is showing: a MOCHI one, or a ZIP/7z/RAR/tar one. */
 export type Owner = "mochi" | "foreign";
@@ -52,6 +53,10 @@ export interface Shell {
    * needs its password: the foreign browser shows it when `token` changes.
    */
   foreignHandoff: ForeignHandoff | null;
+  /** Open Settings on one of its sections (the update notice opens Updates). */
+  openSettings: (tab: SettingsTab) => void;
+  /** The section Settings was last asked to show; `token` changes with each ask. */
+  settingsRequest: { token: number; tab: SettingsTab } | null;
 }
 
 /** What the window's Open hands to the foreign browser. */

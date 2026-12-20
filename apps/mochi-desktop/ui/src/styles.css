@@ -1267,6 +1267,26 @@ button.selection-action:disabled {
   width: 1.4rem;
   height: 1.4rem;
 }
+/* The start-up check found a newer version: a quiet line with one way in. */
+.update-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  white-space: nowrap;
+}
+.update-notice-text {
+  overflow: clip;
+  text-overflow: ellipsis;
+  color: var(--fg);
+}
+.statusbar button.update-notice-view {
+  min-height: 0;
+  height: 1.65rem;
+  padding: 0 0.6rem;
+  font-size: 1em;
+}
 .status-line,
 .statusbar-error {
   min-width: 0;

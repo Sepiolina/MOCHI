@@ -279,6 +279,10 @@ test("the .. row climbs by double click and by Enter, and is absent at the root"
   expect(upRow()).toHaveTextContent("..");
   await user.dblClick(upRow() as HTMLElement);
   await waitFor(() => expect(names()).toEqual(["C"]));
+  // Going up reveals and focuses the folder we came out of (C) once its row is drawn, which can
+  // come a render after the names do; let it settle, or it takes focus from the .. row and Enter
+  // opens C instead.
+  await waitFor(() => expect(screen.getAllByTestId("entry")[0]).toHaveFocus());
   upRow()?.focus();
   await user.keyboard("{Enter}");
   await waitFor(() => expect(names()).toEqual(["B", "fileA", "fileB"]));

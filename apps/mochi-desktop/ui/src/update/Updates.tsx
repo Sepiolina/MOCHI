@@ -6,6 +6,8 @@ import type { JobEvent } from "../ipc/jobs";
 import { checkForUpdate, getUpdateSettings, setUpdateSettings } from "../ipc/update";
 import type { UpdateOffer, UpdateSettingsView } from "../ipc/update";
 import { t } from "../i18n";
+import { CloseIcon } from "../icons";
+import { ToolSlot, useShell } from "../shell/Shell";
 import type { UpdateFailureKind } from "../ipc/update";
 import { SettingGroup, SettingRow } from "../settings/Row";
 
@@ -43,6 +45,11 @@ type View =
  * it on (off by default, and Rust refuses an automatic check while it is off),
  * and nothing is downloaded or installed until the user confirms the version
  * shown. Release notes are remote text: rendered as a text node, never HTML.
+ *
+ * When the start-up check finds a newer version, a notice says so in the
+ * window's status bar (Settings is closed then, so the offer would otherwise go
+ * unseen); "View update" opens Settings on Updates, where the offer waits for
+ * the user's confirmation as before. The notice itself downloads nothing.
  */
 export function Updates() {
   const [settings, setSettings] = useState<UpdateSettingsView | null>(null);
@@ -50,6 +57,9 @@ export function Updates() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const askedRef = useRef(false);
+  // The start-up check found a version the user has not looked at yet.
+  const [notice, setNotice] = useState(false);
+  const shell = useShell();
   const startupId = useId();
   const startupNoteId = useId();
   const notesId = useId();
@@ -68,6 +78,7 @@ export function Updates() {
           break;
         case "available":
           setView({ state: "available", offer: result.offer });
+          setNotice(automatic);
           break;
         case "failed":
           setView({ state: "failed", text: failureText(result.kind, result.detail) });
@@ -153,8 +164,35 @@ export function Updates() {
 
   const busy = view.state === "checking" || view.state === "installing";
 
+  const viewUpdate = () => {
+    setNotice(false);
+    shell?.openSettings("updates");
+  };
+
   return (
     <div role="group" aria-label={t("update.heading")} data-testid="updates">
+      {notice && view.state === "available" && (
+        <ToolSlot name="status" owner="any">
+          <div className="update-notice" data-testid="update-notice">
+            <span role="status" className="update-notice-text">
+              {t("update.notice", { version: view.offer.version })}
+            </span>
+            <button type="button" className="update-notice-view" data-testid="update-notice-view" onClick={viewUpdate}>
+              {t("update.noticeView")}
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              data-testid="update-notice-dismiss"
+              aria-label={t("update.noticeDismiss")}
+              title={t("update.noticeDismiss")}
+              onClick={() => setNotice(false)}
+            >
+              <CloseIcon />
+            </button>
+          </div>
+        </ToolSlot>
+      )}
       <SettingGroup>
         <SettingRow
           title={settings ? <span data-testid="update-version">{t("update.version", { current: settings.current_version })}</span> : "…"}

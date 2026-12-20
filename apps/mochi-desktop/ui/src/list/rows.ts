@@ -26,8 +26,6 @@ export function rowHandlers<T extends { key: string | null }>(
       }
     },
     onPointerDown: (e: ReactPointerEvent<HTMLElement>) => drag.onPointerDown(e, row),
-    onPointerMove: drag.onPointerMove,
-    onPointerUp: drag.onPointerUp,
   };
 }
 

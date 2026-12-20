@@ -9,6 +9,7 @@ import { afterEach, expect, test } from "vitest";
 import { App } from "../App";
 import type { ArchiveSummary, EntryRow } from "../ipc/browse";
 import type { ForeignArchiveSummary, ForeignRow } from "../ipc/foreign";
+import type { UpdateCheckView } from "../ipc/update";
 
 const hex = (s: string) => Array.from(new TextEncoder().encode(s), (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -60,7 +61,7 @@ const FOREIGN_ROWS: ForeignRow[] = ["x.txt", "y.txt"].map((n) => ({
   note: null,
 }));
 
-function backend(opts: { rows?: EntryRow[] } = {}) {
+function backend(opts: { rows?: EntryRow[]; update?: UpdateCheckView } = {}) {
   const calls: { cmd: string; args: Record<string, unknown> }[] = [];
   const rows = opts.rows ?? ROOT;
   mockIPC((cmd, args) => {
@@ -75,11 +76,14 @@ function backend(opts: { rows?: EntryRow[] } = {}) {
         return [];
       case "window_watch":
         return { maximized: false, focused: true };
+      case "check_for_update":
+        if (opts.update === undefined) throw new Error("checked for updates with the start-up check off");
+        return opts.update;
       case "get_crash_settings":
         return { enabled: false, include_details: false, entries: 0, bytes: 0 };
       case "get_update_settings":
         return {
-          check_on_start: false,
+          check_on_start: opts.update !== undefined,
           current_version: "0.1.0",
           install_mode: "manual",
           download_page: "https://github.com/Sepiolina/MOCHI/releases/latest",
@@ -528,4 +532,52 @@ test("Info opens the archive's information for the version on screen, and Scan i
   expect(await screen.findByTestId("scan-archive")).toBeVisible();
   await user.keyboard("{Escape}");
   expect(screen.queryByTestId("scan-archive")).toBeNull();
+});
+
+const NEWER: UpdateCheckView = {
+  result: "available",
+  offer: {
+    version: "0.2.0",
+    current_version: "0.1.0",
+    notes: "- fixes",
+    notes_truncated: false,
+    install_mode: "manual",
+    download_page: "https://github.com/Sepiolina/MOCHI/releases/latest",
+    needs_admin_prompt: false,
+  },
+};
+
+test("the opted-in start-up check that finds a newer version says so in the status bar", async () => {
+  const user = userEvent.setup();
+  backend({ update: NEWER });
+  render(<App />);
+  await screen.findByTestId("start-screen");
+  const notice = await screen.findByTestId("update-notice");
+  expect(notice).toBeVisible();
+  expect(notice.closest(".statusbar")).not.toBeNull();
+  expect(notice).toHaveTextContent("MOCHI 0.2.0 is available.");
+  expect(screen.getByTestId("tool-sheet")).not.toBeVisible();
+  // "View update" opens Settings on Updates, where the offer waits for a decision.
+  await user.click(within(notice).getByTestId("update-notice-view"));
+  expect(screen.getByTestId("tool-sheet")).toBeVisible();
+  expect(screen.getByTestId("settings-panel-updates")).toBeVisible();
+  expect(screen.getByTestId("settings-panel-general")).not.toBeVisible();
+  expect(screen.getByTestId("update-dialog")).toBeVisible();
+  expect(screen.queryByTestId("update-notice")).toBeNull();
+});
+
+test("the update notice can be hidden, and an up-to-date start shows none", async () => {
+  const user = userEvent.setup();
+  backend({ update: NEWER });
+  const { unmount } = render(<App />);
+  await user.click(await screen.findByTestId("update-notice-dismiss"));
+  expect(screen.queryByTestId("update-notice")).toBeNull();
+  expect(screen.getByTestId("tool-sheet")).not.toBeVisible();
+  unmount();
+  clearMocks();
+  backend({ update: { result: "up_to_date", current_version: "0.1.0" } });
+  render(<App />);
+  await screen.findByTestId("start-screen");
+  await waitFor(() => expect(screen.getByTestId("update-status")).toHaveAttribute("data-state", "up_to_date"));
+  expect(screen.queryByTestId("update-notice")).toBeNull();
 });

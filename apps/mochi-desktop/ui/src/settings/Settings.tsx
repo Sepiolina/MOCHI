@@ -1,8 +1,9 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 
 import { t } from "../i18n";
 import { ExtractIcon, GearIcon, InfoIcon, NewArchiveIcon, RefreshIcon } from "../icons";
+import { useShell } from "../shell/Shell";
 import { Updates } from "../update/Updates";
 import { CrashReports } from "./CrashReports";
 import { ExtractSettings } from "./ExtractSettings";
@@ -33,6 +34,15 @@ export function Settings() {
   const [tab, setTab] = useState<SettingsTab>("general");
   const baseId = useId();
   const tabsRef = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({});
+
+  // The window asked for one section (the update notice's "View update").
+  const request = useShell()?.settingsRequest ?? null;
+  const seenRequestRef = useRef(request?.token ?? 0);
+  useEffect(() => {
+    if (request === null || request.token === seenRequestRef.current) return;
+    seenRequestRef.current = request.token;
+    setTab(request.tab);
+  }, [request]);
 
   const move = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = TABS.findIndex((x) => x.id === tab);

@@ -33,6 +33,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       tag: ${{ steps.v.outputs.tag }}
+      skip: ${{ steps.exists.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -80,10 +81,33 @@ jobs:
               out.write(f"version={conf}\ntag={tag}\n")
           print(f"releasing {conf} as {tag}")
           PY
+      - name: Stop if a release for this tag is already published
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          # Publishing a draft made by a manual run creates the tag v<version>, and that tag
+          # push starts this workflow again. The release is already out then, so the tag run
+          # has nothing to do: it ends here, green, instead of rebuilding and failing at the
+          # draft step. A manual run for a version that is already released fails here, before
+          # the builds. (A token with contents: read sees published releases, not drafts; an
+          # existing draft is still caught by the check in the draft job.)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [ "$GITHUB_REF_TYPE" = tag ]; then
+              echo "::notice title=Already released::$TAG is already published (the tag came from publishing the draft). Nothing to build."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error title=Release exists::$TAG is already published. Bump the version and run again."
+            exit 1
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
 
   build:
     name: build (${{ matrix.os }})
     needs: preflight
+    if: needs.preflight.outputs.skip != 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: true

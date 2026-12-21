@@ -504,13 +504,15 @@ pub(crate) fn launch(verb: &str, paths: &[PathBuf]) -> Result<()> {
         .map_err(|_| E_FAIL.into())
 }
 
-use plan::{CMD_COUNT, CMD_FIND, CMD_NOW, CMD_PANEL};
+use plan::{CMD_COUNT, CMD_EXTRACT_FILES, CMD_EXTRACT_HERE, CMD_FIND, CMD_NOW, CMD_PANEL};
 
 fn verb_for(offset: u32) -> Option<&'static str> {
     match offset {
         CMD_PANEL => Some(plan::VERB_PANEL),
         CMD_NOW => Some(plan::VERB_NOW),
         CMD_FIND => Some(plan::VERB_FIND),
+        CMD_EXTRACT_FILES => Some(plan::VERB_EXTRACT_FILES),
+        CMD_EXTRACT_HERE => Some(plan::VERB_EXTRACT_HERE),
         _ => None,
     }
 }
@@ -520,6 +522,8 @@ fn canonical(offset: usize) -> Option<&'static str> {
         CMD_PANEL => Some(plan::CANONICAL_PANEL),
         CMD_NOW => Some(plan::CANONICAL_NOW),
         CMD_FIND => Some(plan::CANONICAL_FIND),
+        CMD_EXTRACT_FILES => Some(plan::CANONICAL_EXTRACT_FILES),
+        CMD_EXTRACT_HERE => Some(plan::CANONICAL_EXTRACT_HERE),
         _ => None,
     }
 }
@@ -627,6 +631,8 @@ impl IContextMenu_Impl for MochiMenu_Impl {
                     b if b == plan::CANONICAL_PANEL.as_bytes() => CMD_PANEL,
                     b if b == plan::CANONICAL_NOW.as_bytes() => CMD_NOW,
                     b if b == plan::CANONICAL_FIND.as_bytes() => CMD_FIND,
+                    b if b == plan::CANONICAL_EXTRACT_FILES.as_bytes() => CMD_EXTRACT_FILES,
+                    b if b == plan::CANONICAL_EXTRACT_HERE.as_bytes() => CMD_EXTRACT_HERE,
                     _ => return Err(E_INVALIDARG.into()),
                 }
             };
@@ -635,7 +641,15 @@ impl IContextMenu_Impl for MochiMenu_Impl {
             if items.is_empty() {
                 return Err(E_FAIL.into());
             }
-            // Find is given the folders only; Add gets the whole selection.
+            // An entry that is not shown for this selection cannot be run by name.
+            if (offset == CMD_EXTRACT_FILES
+                && plan::extract_files_entry(&items, plan::Lang::En).is_none())
+                || (offset == CMD_EXTRACT_HERE
+                    && plan::extract_here_entry(&items, plan::Lang::En).is_none())
+            {
+                return Err(E_INVALIDARG.into());
+            }
+            // Find is given the folders only; the others get the whole selection.
             let paths = if offset == CMD_FIND {
                 plan::find_paths(&items)
             } else {
@@ -662,6 +676,8 @@ impl IContextMenu_Impl for MochiMenu_Impl {
             };
             let help = match id as u32 {
                 CMD_PANEL => "Choose options and add to an archive",
+                CMD_EXTRACT_FILES => "Choose a folder and extract the archive into it",
+                CMD_EXTRACT_HERE => "Extract into the folder the archive is in",
                 CMD_FIND => "Search the file names inside every MOCHI archive in the folders",
                 _ => "Add to a new archive next to the selection",
             };

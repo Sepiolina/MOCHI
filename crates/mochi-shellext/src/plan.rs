@@ -1,7 +1,11 @@
 //! What the menu entries say and run. Pure: no Windows types, so the rules
 //! are tested on every platform.
 //!
-//! Three entries exist. "Add to archive..." and Add to "<Name>.mochi" appear for
+//! Five entries exist. "Extract Files..." (`--extract-to`: one archive) and
+//! "Extract Here" (`--extract-here`: one or several, up to
+//! [`MAX_EXTRACT_ARCHIVES`]) come first and appear only when everything selected
+//! is an archive MOCHI opens, judged by its name alone ([`is_archive`]; owner
+//! request 2026-12-21). "Add to archive..." and Add to "<Name>.mochi" appear for
 //! any selection. "Find in MOCHI archives" (`--find`) appears only when the
 //! selection contains a folder (it searches the names inside every `.mochi` under
 //! the folders, and is given only the folders), and on a folder's background
@@ -27,6 +31,23 @@ pub const PANEL_LABEL: &str = "Add to archive...";
 
 /// English text of the Find entry.
 pub const FIND_LABEL: &str = "Find in MOCHI archives";
+
+/// English text of the entry that opens MOCHI's "Extract to..." window.
+pub const EXTRACT_FILES_LABEL: &str = "Extract Files...";
+
+/// English text of the entry that extracts next to the archive at once.
+pub const EXTRACT_HERE_LABEL: &str = "Extract Here";
+
+/// The names of the archives MOCHI opens: `.mochi` and what the app's
+/// `launch::foreign_kind` lists (a test there compares the two). A name is a
+/// hint: the menu reads no file, and the app decides what the bytes are.
+pub const ARCHIVE_SUFFIXES: [&str; 10] = [
+    ".mochi", ".zip", ".7z", ".rar", ".tar", ".tar.gz", ".tgz", ".tar.zst", ".tzst", ".gz",
+];
+
+/// Most archives "Extract Here" is offered for at once: each opens a small
+/// window of its own (Explorer's own limit for one-process-per-item verbs).
+pub const MAX_EXTRACT_ARCHIVES: usize = 15;
 
 /// The language of the menu text. Chosen from the Windows display language
 /// (`shell.rs`), the same three languages the app ships; anything else is English.
@@ -67,6 +88,24 @@ impl Lang {
         }
     }
 
+    /// Text of the entry that asks where to extract.
+    pub fn extract_files_label(self) -> &'static str {
+        match self {
+            Lang::En => EXTRACT_FILES_LABEL,
+            Lang::Th => "แตกไฟล์...",
+            Lang::ZhCn => "解压文件...",
+        }
+    }
+
+    /// Text of the entry that extracts into the archive's own folder.
+    pub fn extract_here_label(self) -> &'static str {
+        match self {
+            Lang::En => EXTRACT_HERE_LABEL,
+            Lang::Th => "แตกไฟล์ที่นี่",
+            Lang::ZhCn => "解压到当前文件夹",
+        }
+    }
+
     /// Text before and after the archive name of the second entry.
     fn add_now_frame(self) -> (&'static str, &'static str) {
         match self {
@@ -81,11 +120,16 @@ impl Lang {
 pub const VERB_PANEL: &str = "--add";
 pub const VERB_NOW: &str = "--add-now";
 pub const VERB_FIND: &str = "--find";
+pub const VERB_EXTRACT_FILES: &str = "--extract-to";
+pub const VERB_EXTRACT_HERE: &str = "--extract-here";
 
 /// Command-string verbs for `IContextMenu::GetCommandString` (not shown to users).
 pub const CANONICAL_PANEL: &str = "MochiAdd";
 pub const CANONICAL_NOW: &str = "MochiAddNow";
 pub const CANONICAL_FIND: &str = "MochiFind";
+// Not "MochiExtractHere": that was a static verb on `.mochi` files (to 0.9.28).
+pub const CANONICAL_EXTRACT_FILES: &str = "MochiMenuExtractFiles";
+pub const CANONICAL_EXTRACT_HERE: &str = "MochiMenuExtractHere";
 
 /// One selected item. `is_dir` is whether it is a folder (the shell extension
 /// asks the file system for each item, up to a limit; beyond it, `false`).
@@ -99,8 +143,10 @@ pub struct Item {
 pub const CMD_PANEL: u32 = 0;
 pub const CMD_NOW: u32 = 1;
 pub const CMD_FIND: u32 = 2;
+pub const CMD_EXTRACT_FILES: u32 = 3;
+pub const CMD_EXTRACT_HERE: u32 = 4;
 /// Number of ids the handler asks the shell for (the most it can use).
-pub const CMD_COUNT: u32 = 3;
+pub const CMD_COUNT: u32 = 5;
 
 /// One menu row: its command offset and its text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,6 +175,38 @@ pub fn menu_entries(items: &[Item], lang: Lang) -> Vec<Entry> {
     ]
 }
 
+/// Whether an item is an archive MOCHI opens, by its name alone.
+pub fn is_archive(item: &Item) -> bool {
+    if item.is_dir {
+        return false;
+    }
+    let Some(name) = item.path.file_name() else {
+        return false;
+    };
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    ARCHIVE_SUFFIXES
+        .iter()
+        .any(|s| name.len() > s.len() && name.ends_with(s))
+}
+
+/// The "Extract Files..." row: one archive and nothing else is selected.
+pub fn extract_files_entry(items: &[Item], lang: Lang) -> Option<Entry> {
+    (items.len() == 1 && items.iter().all(is_archive)).then(|| Entry {
+        offset: CMD_EXTRACT_FILES,
+        label: lang.extract_files_label().to_owned(),
+    })
+}
+
+/// The "Extract Here" row: every selected item is an archive.
+pub fn extract_here_entry(items: &[Item], lang: Lang) -> Option<Entry> {
+    ((1..=MAX_EXTRACT_ARCHIVES).contains(&items.len()) && items.iter().all(is_archive)).then(|| {
+        Entry {
+            offset: CMD_EXTRACT_HERE,
+            label: lang.extract_here_label().to_owned(),
+        }
+    })
+}
+
 /// The Find row, if the items hold a folder.
 pub fn find_entry(items: &[Item], lang: Lang) -> Option<Entry> {
     items.iter().any(|i| i.is_dir).then(|| Entry {
@@ -137,15 +215,16 @@ pub fn find_entry(items: &[Item], lang: Lang) -> Option<Entry> {
     })
 }
 
-/// Every row for a menu, in the order inserted: the two Add rows then Find for a
-/// selection; Find alone on a folder's background (where "Add" would act on
+/// Every row for a menu, in the order inserted: the Extract rows (archives only),
+/// the two Add rows, then Find for a selection; Find alone on a folder's background (where "Add" would act on
 /// nothing the user selected). `items` is the selection, or the one folder.
 pub fn menu_rows(items: &[Item], lang: Lang, background: bool) -> Vec<Entry> {
-    let mut rows = if background {
-        Vec::new()
-    } else {
-        menu_entries(items, lang)
-    };
+    let mut rows = Vec::new();
+    if !background {
+        rows.extend(extract_files_entry(items, lang));
+        rows.extend(extract_here_entry(items, lang));
+        rows.extend(menu_entries(items, lang));
+    }
     rows.extend(find_entry(items, lang));
     rows
 }
@@ -220,7 +299,8 @@ pub const WIN11_MENU_TITLE: &str = "MOCHI";
 /// icon, so MOCHI draws that one entry itself (owner request 2026-12-17).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Menu {
-    /// Files and folders: the Add entries, and Find when a folder is selected.
+    /// Files and folders: the Extract entries when archives are selected, the
+    /// Add entries, and Find when a folder is selected.
     Selection,
     /// A folder's background: Find alone, as in the classic menu.
     Background,
@@ -230,7 +310,13 @@ impl Menu {
     /// The submenu's entries in order, before hiding the ones that do not apply.
     pub fn commands(self) -> &'static [Command] {
         match self {
-            Menu::Selection => &[Command::Panel, Command::Now, Command::Find],
+            Menu::Selection => &[
+                Command::ExtractFiles,
+                Command::ExtractHere,
+                Command::Panel,
+                Command::Now,
+                Command::Find,
+            ],
             Menu::Background => &[Command::Find],
         }
     }
@@ -244,9 +330,11 @@ impl Menu {
 }
 
 /// One entry of the MOCHI submenu in the Windows 11 menu (`explorer.rs`): the
-/// same three entries as the classic menu.
+/// same entries as the classic menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    ExtractFiles,
+    ExtractHere,
     Panel,
     Now,
     Find,
@@ -256,14 +344,16 @@ impl Command {
     /// The verb the app is started with.
     pub fn verb(self) -> &'static str {
         match self {
+            Command::ExtractFiles => VERB_EXTRACT_FILES,
+            Command::ExtractHere => VERB_EXTRACT_HERE,
             Command::Panel => VERB_PANEL,
             Command::Now => VERB_NOW,
             Command::Find => VERB_FIND,
         }
     }
 
-    /// The entry's text for `items`, or `None` when it is hidden: no items, or
-    /// Find without a folder among them. Windows 11 draws the text as is, so an
+    /// The entry's text for `items`, or `None` when it is hidden: no items,
+    /// Extract on anything that is not an archive, or Find without a folder. Windows 11 draws the text as is, so an
     /// `&` in a name is not doubled here. Add is registered only on files and
     /// folders, never on a folder's background, so the background (whose one
     /// item is the open folder) shows Find alone, as the classic menu does.
@@ -272,13 +362,16 @@ impl Command {
             return None;
         }
         match self {
+            Command::ExtractFiles => extract_files_entry(items, lang).map(|e| e.label),
+            Command::ExtractHere => extract_here_entry(items, lang).map(|e| e.label),
             Command::Panel => Some(lang.panel_label().to_owned()),
             Command::Now => Some(add_now_text(items, lang, false)),
             Command::Find => find_entry(items, lang).map(|e| e.label),
         }
     }
 
-    /// What the app is given: the whole selection for Add, the folders for Find.
+    /// What the app is given: the whole selection for Extract and Add, the
+    /// folders for Find.
     pub fn paths(self, items: &[Item]) -> Vec<PathBuf> {
         match self {
             Command::Find => find_paths(items),
@@ -318,7 +411,13 @@ mod tests {
     fn windows_11_menu_is_one_entry_with_a_submenu() {
         assert_eq!(
             Menu::Selection.commands(),
-            &[Command::Panel, Command::Now, Command::Find]
+            &[
+                Command::ExtractFiles,
+                Command::ExtractHere,
+                Command::Panel,
+                Command::Now,
+                Command::Find
+            ]
         );
         assert_eq!(Menu::Background.commands(), &[Command::Find]);
         assert!(Menu::Selection.shown(&[file("/x/a.txt")], Lang::En));
@@ -359,6 +458,71 @@ mod tests {
         assert_eq!(Command::Now.verb(), VERB_NOW);
         for c in [Command::Panel, Command::Now, Command::Find] {
             assert_eq!(c.title(&[], Lang::En), None);
+        }
+    }
+
+    #[test]
+    fn extract_entries_come_first_and_only_for_archives() {
+        let labels = |items: &[Item]| -> Vec<String> {
+            menu_rows(items, Lang::En, false)
+                .into_iter()
+                .map(|r| r.label)
+                .collect()
+        };
+        for name in [
+            "a.mochi",
+            "a.zip",
+            "a.ZIP",
+            "a.7z",
+            "a.rar",
+            "a.tar",
+            "a.tar.gz",
+            "a.tgz",
+            "a.tar.zst",
+            "a.tzst",
+            "a.gz",
+        ] {
+            let one = [file(&format!("/x/{name}"))];
+            let rows = labels(&one);
+            assert_eq!(rows.len(), 4, "{name}");
+            assert_eq!(rows[..2], ["Extract Files...", "Extract Here"], "{name}");
+            assert_eq!(rows[2], "Add to archive...", "{name}");
+            // The Windows 11 menu shows the same rows, in the same order.
+            let win11: Vec<String> = Menu::Selection
+                .commands()
+                .iter()
+                .filter_map(|c| c.title(&one, Lang::En))
+                .collect();
+            assert_eq!(win11, rows, "{name}");
+        }
+        for other in ["a.txt", "a.docx", "zip", ".zip", "a.zip.txt", "a.zst"] {
+            assert_eq!(labels(&[file(&format!("/x/{other}"))]).len(), 2, "{other}");
+        }
+        // A folder named like an archive is a folder.
+        assert!(!labels(&[dir("/x/a.zip")]).contains(&EXTRACT_HERE_LABEL.to_owned()));
+        // Several archives: Extract Here alone, for all of them; one file that
+        // is no archive hides it.
+        let two = [file("/x/a.zip"), file("/x/b.rar")];
+        assert_eq!(labels(&two)[0], "Extract Here");
+        assert_eq!(labels(&two).len(), 3);
+        assert_eq!(Command::ExtractHere.paths(&two).len(), 2);
+        assert_eq!(labels(&[file("/x/a.zip"), file("/x/b.txt")]).len(), 2);
+        let many: Vec<Item> = (0..=MAX_EXTRACT_ARCHIVES)
+            .map(|n| file(&format!("/x/{n}.zip")))
+            .collect();
+        assert!(extract_here_entry(&many, Lang::En).is_none());
+        assert!(extract_here_entry(&many[1..], Lang::En).is_some());
+        // Never on a folder's background, and the ids fit what is asked for.
+        assert!(menu_rows(&[file("/x/a.zip")], Lang::En, true).is_empty());
+        assert_eq!(
+            ids_used(&menu_rows(&[file("/x/a.zip")], Lang::En, false)),
+            CMD_COUNT
+        );
+        assert_eq!(Command::ExtractFiles.verb(), "--extract-to");
+        assert_eq!(Command::ExtractHere.verb(), "--extract-here");
+        for lang in [Lang::Th, Lang::ZhCn] {
+            assert_ne!(lang.extract_files_label(), EXTRACT_FILES_LABEL);
+            assert_ne!(lang.extract_here_label(), EXTRACT_HERE_LABEL);
         }
     }
 

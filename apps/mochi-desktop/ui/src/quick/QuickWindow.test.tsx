@@ -67,6 +67,7 @@ test("an extraction shows its progress, then a plain result with Show in folder 
     output_bytes: 0,
     opened_folder: false,
     movable: false,
+    foreign: false,
   });
   const result = await screen.findByTestId("quick-result");
   expect(result).toHaveTextContent(/^Extracted 3 files · 1 folder · 12 bytes into Pictures$/);
@@ -86,6 +87,34 @@ test("an extraction shows its progress, then a plain result with Show in folder 
   expect(cmds).toEqual(["watch_quick", "quick_show_folder", "quick_close"]);
   // Neither call carries a path.
   expect(b.calls.filter((c) => c.cmd !== "watch_quick").map((c) => c.args)).toEqual([{}, {}]);
+});
+
+test("a ZIP's extraction names the format's own check, not the hashes a .mochi archive records", async () => {
+  const b = backend();
+  render(<QuickWindow />);
+  b.send({ event: "started", action: "extract_here", subject: name("a.zip"), items: 1, open_folder: false });
+  b.send({
+    event: "done",
+    action: "extract_here",
+    name: name("me"),
+    location: name("/home/me"),
+    files: 2,
+    directories: 0,
+    bytes: 10,
+    skipped: 0,
+    note: null,
+    status: null,
+    durability_note: null,
+    format: "mochi",
+    output_bytes: 0,
+    opened_folder: false,
+    movable: false,
+    foreign: true,
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Details" }));
+  const quick = screen.getByTestId("quick");
+  expect(quick).toHaveTextContent("the format's own check");
+  expect(quick).not.toHaveTextContent("hashes recorded in the archive");
 });
 
 test("a new archive is reported as a local commit and never as backed up or safe", async () => {
@@ -109,6 +138,7 @@ test("a new archive is reported as a local commit and never as backed up or safe
     output_bytes: 0,
     opened_folder: false,
     movable: false,
+    foreign: false,
   });
   const result = await screen.findByTestId("quick-result");
   expect(result).toHaveTextContent("Archive created: notes.mochi · 3 files · 1.5 KiB · 1 not added");
@@ -198,6 +228,7 @@ test("a degraded directory entry is a note in the details, not in the line, and 
     output_bytes: 0,
     opened_folder: false,
     movable: false,
+    foreign: false,
   });
   const result = await screen.findByTestId("quick-result");
   expect(result).toHaveTextContent("Archive created: a.mochi · 1 file · 10 bytes");
@@ -496,6 +527,7 @@ test("a plain ZIP or tar file is reported as what was written: no commit, no sta
     output_bytes: 1_200_000,
     opened_folder: false,
     movable: false,
+    foreign: false,
   });
   const result = await screen.findByTestId("quick-result");
   expect(result).toHaveTextContent("Wrote 12 files · 3 folders · 3.2 MiB to trip.zip · 1 not added");
@@ -579,6 +611,7 @@ const extracted = (over: Partial<Extract<QuickEvent, { event: "done" }>> = {}): 
   output_bytes: 0,
   opened_folder: true,
   movable: true,
+  foreign: false,
   ...over,
 });
 

@@ -570,19 +570,30 @@ describe("a second launch", () => {
     );
   });
 
-  it("an extract verb on a ZIP opens it for browsing and extracts nothing", async () => {
-    const zip = path.join(work, "verb.zip");
+  // Owner request 2026-12-21: "Extract Here" and "Extract Files..." on every archive MOCHI opens.
+  it("'Extract Here' on a ZIP extracts at once in a compact window", async () => {
+    const dir = path.join(work, "zip-here");
+    mkdirSync(dir);
+    const zip = path.join(dir, "verb.zip");
     copyFileSync(path.join(foreignFixtures, "basic_infozip.zip"), zip);
-    await launchIntoNewWindow(["--extract-to-folder", "--", zip], mainWindow);
-    await browser.waitUntil(
-      async () => (await $('[data-testid="foreign-meta"]').getText()).includes("verb.zip"),
-      { timeoutMsg: "the ZIP was not opened for browsing" },
-    );
-    await browser.waitUntil(
-      async () => (await $('[data-testid="browse-error"]').getText()).includes("extracting from the shell is for .mochi"),
-      { timeoutMsg: "no plain note that shell extraction is for .mochi" },
-    );
-    expect(readdirSync(work)).not.toContain("verb");
+    expect((await secondLaunch(["--extract-here", "--", zip])).code).toBe(0);
+    await switchToWindowWith("quick-result", 60_000, "Extracted");
+    await expect($('[data-testid="quick-title"]')).toHaveText(expect.stringContaining("verb.zip"));
+    expect(readdirSync(dir).length).toBeGreaterThan(1);
+    await closeQuickWindow(mainWindow);
+  });
+
+  it("'Extract Files...' on a ZIP opens it and asks where to extract, writing nothing", async () => {
+    const dir = path.join(work, "zip-files");
+    mkdirSync(dir);
+    const zip = path.join(dir, "ask.zip");
+    copyFileSync(path.join(foreignFixtures, "basic_infozip.zip"), zip);
+    await launchIntoNewWindow(["--extract-to", "--", zip], mainWindow);
+    await $('[data-testid="extract-to-dialog"]').waitForExist({ timeout: 30_000 });
+    await expect($('[data-testid="window-title"]')).toHaveText(expect.stringContaining("ask.zip"));
+    await $('[data-testid="extract-to-cancel"]').click();
+    await expect($('[data-testid="extract-to-dialog"]')).not.toExist();
+    expect(readdirSync(dir)).toEqual(["ask.zip"]);
   });
 
   it("still refuses what D8 does not support, with the typed message", async () => {

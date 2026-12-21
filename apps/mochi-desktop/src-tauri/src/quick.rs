@@ -37,6 +37,13 @@
 //! * **No secret on a command line.** An Encrypted archive asks for its
 //!   passphrase in the compact window; it crosses IPC once, into a zeroizing
 //!   [`Secret`], and a wrong one asks again (`KEY_UNAVAILABLE`).
+//! * **ZIP, 7z, RAR and tar too (owner request 2026-12-21).** An extract verb on
+//!   a foreign archive runs here as well, through the same isolated helper and
+//!   restore engine as the foreign browser ([`Foreign::run`]). The rules above
+//!   hold: a name in the way writes nothing and hands the archive to the main
+//!   window's plan, and an encrypted archive asks for its password here, once.
+//!   The result says `foreign`, so the window names the format's own checks and
+//!   never the hashes a `.mochi` archive records.
 //! * **After an extraction (owner request 2026-11-09).** The folder extracted
 //!   into opens in a new file-manager window when the job is done, unless the
 //!   user turned that off ("Open the folder when done", one choice shared
@@ -80,9 +87,10 @@ use ts_rs::TS;
 use crate::afterextract::AfterExtract;
 use crate::browse::{head_encrypted, Archives};
 use crate::extract::{self, Destination};
+use crate::foreign::Foreign;
 use crate::ipc::{
-    ArchiveFormat, ArchiveSummary, CompressionPreset, ConflictChoice, IpcError, JobRequest,
-    NameText, Secret,
+    ArchiveFormat, ArchiveSummary, CompressionPreset, ConflictChoice, ExtractReport,
+    ForeignArchiveSummary, IpcError, JobRequest, NameText, Secret,
 };
 use crate::write::{JobDone, Services, Staging};
 
@@ -202,6 +210,9 @@ pub enum QuickEvent {
         /// The folder can be renamed or moved from the result: it is the new
         /// folder "Extract to new folder" made.
         movable: bool,
+        /// Extracted from a ZIP, 7z, RAR or tar: its files were checked only by
+        /// what that format has.
+        foreign: bool,
     },
     Cancelled {
         action: QuickAction,
@@ -265,6 +276,10 @@ pub trait MainPort {
     /// Show the extract plan for the open `archive` into `folder` in the main
     /// window (nothing is written until the user confirms there).
     fn hand_over_extract(&self, archive: ArchiveSummary, folder: PathBuf);
+    /// The ZIP, 7z, RAR and tar archives.
+    fn foreign(&self) -> &Foreign;
+    /// [`MainPort::hand_over_extract`] for a foreign archive.
+    fn hand_over_foreign(&self, archive: ForeignArchiveSummary, folder: PathBuf);
 }
 
 /// A unit of work for the quick worker.
@@ -1028,16 +1043,6 @@ impl Quick {
         path: &Path,
         token: &CancellationToken,
     ) -> Result<Option<ArchiveSummary>> {
-        match std::fs::metadata(path) {
-            Ok(m) if m.is_file() => {}
-            Ok(_) => return Err(invalid(format!("{} is not a file", path.display()))),
-            Err(e) => {
-                return Err(MochiError::new(
-                    ErrorCode::IoError,
-                    format!("{} cannot be read: {e}", path.display()),
-                ))
-            }
-        }
         let archives = main.archives();
         if !head_encrypted(path) {
             return archives.open(path, ReadOptions::default()).map(Some);
@@ -1070,6 +1075,23 @@ impl Quick {
         path: &Path,
         token: &CancellationToken,
     ) -> Result<QuickEvent> {
+        match std::fs::metadata(path) {
+            Ok(m) if m.is_file() => {}
+            Ok(_) => return Err(invalid(format!("{} is not a file", path.display()))),
+            Err(e) => {
+                return Err(MochiError::new(
+                    ErrorCode::IoError,
+                    format!("{} cannot be read: {e}", path.display()),
+                ))
+            }
+        }
+        if crate::route::route(path) == crate::route::Route::Foreign {
+            let result = self.extract_foreign(main, action, path, token);
+            // Whatever this window still owns: nothing after a hand-over, which
+            // gave the archive to another window.
+            main.foreign().close_owned_by(&self.label);
+            return result;
+        }
         let Some(summary) = self.open_archive(main, path, token)? else {
             return Ok(QuickEvent::Cancelled { action });
         };
@@ -1151,17 +1173,26 @@ impl Quick {
             cancel: token,
         };
         let done = extract::run(archives, &destination, &request, &ctx)?;
-        let view = done
-            .extract
-            .ok_or_else(|| invalid("the extraction produced no report"))?;
+        self.extracted(action, &folder, done.extract.map(|r| *r), false)
+    }
+
+    /// The result of an extraction into `folder`.
+    fn extracted(
+        &self,
+        action: QuickAction,
+        folder: &Path,
+        report: Option<ExtractReport>,
+        foreign: bool,
+    ) -> Result<QuickEvent> {
+        let view = report.ok_or_else(|| invalid("the extraction produced no report"))?;
         let movable = action == QuickAction::ExtractToFolder;
         if movable {
-            lock(&self.control).made = Some(folder.clone());
+            lock(&self.control).made = Some(folder.to_path_buf());
         }
         Ok(QuickEvent::Done {
             action,
-            name: file_name_text(&folder),
-            location: path_text(&folder),
+            name: file_name_text(folder),
+            location: path_text(folder),
             files: view.files,
             directories: view.directories,
             bytes: view.bytes,
@@ -1173,7 +1204,86 @@ impl Quick {
             output_bytes: 0,
             opened_folder: false,
             movable,
+            foreign,
         })
+    }
+
+    /// Extract a ZIP, 7z, RAR or tar as the foreign browser does, everything
+    /// at once, asking for a password if its files are encrypted.
+    fn extract_foreign(
+        &self,
+        main: &dyn MainPort,
+        action: QuickAction,
+        path: &Path,
+        token: &CancellationToken,
+    ) -> Result<QuickEvent> {
+        use mochi_foreign::ErrorCode as Code;
+        let foreign = main.foreign();
+        let mut password: Option<Vec<u8>> = None;
+        let summary = loop {
+            let wrong = match foreign.open_checked(&self.label, path, password.take()) {
+                Ok(s) if foreign.needs_password(s.handle) => {
+                    foreign.close(s.handle);
+                    false
+                }
+                Ok(s) => break s,
+                Err(e) if e.code == Code::PasswordRequired.as_str() => false,
+                Err(e) if e.code == Code::WrongPassword.as_str() => true,
+                // The helper's own typed refusal, kept as it is.
+                Err(e) => {
+                    return Ok(QuickEvent::Failed {
+                        code: e.code,
+                        message: e.message,
+                    })
+                }
+            };
+            let Some(secret) = self.ask_passphrase(wrong, token) else {
+                return Ok(QuickEvent::Cancelled { action });
+            };
+            password = Some(secret.foreign_password());
+        };
+        token.check()?;
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .ok_or_else(|| invalid("the archive has no folder to extract into"))?;
+        let folder = match action {
+            QuickAction::ExtractHere => parent.to_path_buf(),
+            QuickAction::ExtractToFolder => {
+                let stem = path
+                    .file_name()
+                    .and_then(|n| extract::folder_stem(&n.to_string_lossy()))
+                    .ok_or_else(|| invalid("the archive has no name to make a folder from"))?;
+                create_unique_dir(parent, &stem)?
+            }
+            QuickAction::Add => return Err(invalid("not an extract")),
+        };
+        lock(&self.control).folder = Some(folder.clone());
+        let conflicts = foreign.collisions(summary.handle, &folder)?;
+        if conflicts > 0 {
+            main.hand_over_foreign(summary, folder.clone());
+            return Ok(QuickEvent::Fallback {
+                conflicts,
+                destination: path_text(&folder),
+            });
+        }
+        let destination = Destination::default();
+        destination.set(folder.clone());
+        // As for `.mochi`: a name that appears after the look is skipped and
+        // reported, never replaced.
+        let request = JobRequest::ExtractForeign {
+            handle: summary.handle,
+            keys: Vec::new(),
+            on_conflict: ConflictChoice::SkipConflicts,
+        };
+        foreign.validate(&destination, &request)?;
+        let progress = Forward(self);
+        let ctx = JobContext {
+            progress: &progress,
+            cancel: token,
+        };
+        let done = foreign.run(&destination, &request, &ctx)?;
+        self.extracted(action, &folder, done.extract.map(|r| *r), true)
     }
 
     fn add(&self, paths: &[PathBuf], token: &CancellationToken) -> Result<QuickEvent> {
@@ -1307,6 +1417,7 @@ impl Quick {
                 output_bytes: 0,
                 opened_folder: false,
                 movable: false,
+                foreign: false,
             });
         }
         let export = done
@@ -1333,6 +1444,7 @@ impl Quick {
             output_bytes: export.output_bytes,
             opened_folder: false,
             movable: false,
+            foreign: false,
         })
     }
 }
@@ -1608,6 +1720,7 @@ mod tests {
     #[derive(Default)]
     struct Main {
         archives: Archives,
+        foreign: Foreign,
         handed: Mutex<Vec<(String, PathBuf)>>,
     }
 
@@ -1616,6 +1729,15 @@ mod tests {
             &self.archives
         }
         fn hand_over_extract(&self, archive: ArchiveSummary, folder: PathBuf) {
+            self.handed
+                .lock()
+                .unwrap()
+                .push((archive.file_name, folder));
+        }
+        fn foreign(&self) -> &Foreign {
+            &self.foreign
+        }
+        fn hand_over_foreign(&self, archive: ForeignArchiveSummary, folder: PathBuf) {
             self.handed
                 .lock()
                 .unwrap()
@@ -1739,6 +1861,76 @@ mod tests {
             host.calls.lock().unwrap().last().unwrap(),
             &format!("open {}", dir.path().display())
         );
+    }
+
+    #[test]
+    fn an_encrypted_foreign_archive_asks_until_the_password_fits() {
+        // Encrypted names, and encrypted files whose names show.
+        for (name, right) in [
+            ("7z/enc_names.7z", "SECRET"),
+            ("7z/enc_data.7z", "SECRET"),
+            ("7z/enc_copy.7z", "SECRET"),
+            ("7z/zip_aes256_7zip.zip", "SECRET"),
+            ("zipcrypto.zip", "secret"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../fixtures/foreign")
+                .join(name);
+            let path = dir.path().join(Path::new(name).file_name().unwrap());
+            std::fs::copy(source, &path).unwrap();
+            let (q, _host, sink) = quick();
+            let main = Main::default();
+            main.foreign.set_helper(crate::launch::test_helper());
+            let answer = |text: &'static str, asked: usize| {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+                while sink
+                    .events()
+                    .iter()
+                    .filter(|e| matches!(e, QuickEvent::NeedPassphrase { .. }))
+                    .count()
+                    < asked
+                {
+                    assert!(std::time::Instant::now() < deadline, "{:?}", sink.events());
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                q.passphrase(Secret::new(text)).unwrap();
+            };
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    q.run(
+                        &QuickJob::Extract {
+                            action: QuickAction::ExtractHere,
+                            path: path.clone(),
+                        },
+                        &main,
+                    );
+                });
+                answer("not-it", 1);
+                answer(right, 2);
+            });
+            let wrongs: Vec<bool> = sink
+                .events()
+                .iter()
+                .filter_map(|e| match e {
+                    QuickEvent::NeedPassphrase { wrong } => Some(*wrong),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(wrongs, [false, true], "{name}");
+            let QuickEvent::Done {
+                files,
+                skipped,
+                foreign,
+                ..
+            } = last(&sink)
+            else {
+                panic!("{name}: {:?}", sink.events())
+            };
+            assert!(files > 0 && skipped == 0 && foreign, "{name}");
+            assert_eq!(main.foreign.open_count(), 0, "{name}");
+            assert!(main.foreign.pending_for(QUICK_LABEL).is_none(), "{name}");
+        }
     }
 
     #[test]

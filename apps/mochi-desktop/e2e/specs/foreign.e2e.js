@@ -173,7 +173,7 @@ describe("foreign archives (ZIP and 7z, read-only)", () => {
     await openForeign(path.join(foreign, "7z", "enc_names.7z"));
     await $('[data-testid="foreign-password"]').waitForExist({ timeout: 60_000 });
     await expect($('[data-testid="foreign-password-note"]')).toHaveText(
-      expect.stringContaining("names are encrypted"),
+      expect.stringContaining("This archive is encrypted"),
     );
     // Nothing of this archive is listed yet: the one opened before is still shown.
     expect(await $('[data-testid="foreign-meta"]').getText()).not.toContain("enc_names.7z");

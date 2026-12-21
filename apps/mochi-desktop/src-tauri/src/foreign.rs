@@ -82,6 +82,14 @@ pub const MAX_SEARCH_HITS: usize = 1_000;
 /// The longest search text accepted, in bytes (as for a MOCHI search).
 pub const MAX_SEARCH_QUERY_BYTES: usize = crate::search::MAX_QUERY_BYTES;
 
+/// Largest encrypted file read to try a password (a format may have to read all
+/// of it to answer); with only larger ones, the extraction reports a wrong one.
+const MAX_PROBE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Encrypted files tried before a password is called wrong: one damaged file
+/// must not make a right password look wrong.
+const MAX_PROBE_FILES: usize = 3;
+
 fn invalid(what: impl Into<String>) -> MochiError {
     MochiError::new(ErrorCode::InvalidArgument, what)
 }
@@ -421,6 +429,137 @@ impl Foreign {
             }),
         );
         Ok(summary)
+    }
+
+    /// [`Foreign::open_as`], and a password that opened the listing but does
+    /// not open the contents is refused too: ZIP, and 7z and RAR unless their
+    /// names are encrypted, list without one (`password_fits`). On `WRONG_PASSWORD` nothing stays open and the file is
+    /// remembered for the retry, as `open_as` does.
+    pub fn open_checked(
+        &self,
+        owner: &str,
+        path: &Path,
+        password: Option<Vec<u8>>,
+    ) -> std::result::Result<ForeignArchiveSummary, IpcError> {
+        let summary = self.open_as(owner, path, password)?;
+        if summary.opened_with_password && !self.password_fits(summary.handle) {
+            self.ask_again(summary.handle);
+            return Err(IpcError {
+                code: mochi_foreign::ErrorCode::WrongPassword.as_str().to_owned(),
+                message: "that password does not open the archive's files".to_owned(),
+            });
+        }
+        Ok(summary)
+    }
+
+    /// Whether the open archive holds encrypted files and was opened without a
+    /// password: its names show, but none of those files can be extracted.
+    pub fn needs_password(&self, handle: u32) -> bool {
+        self.session(handle).is_ok_and(|s| {
+            s.password.is_none()
+                && s.entries
+                    .iter()
+                    .any(|e| e.encryption != mochi_foreign::Encryption::None)
+        })
+    }
+
+    /// Close `handle` and remember its file for its window, as when a listing
+    /// needed a password.
+    pub fn ask_again(&self, handle: u32) {
+        let mut g = lock(&self.inner);
+        let owner = g.owners.remove(&handle);
+        let session = g.open.remove(&handle);
+        if let (Some(owner), Some(s)) = (owner, session) {
+            g.pending.insert(owner, s.path.clone());
+        }
+    }
+
+    /// Whether the password this archive was opened with opens its files. A few
+    /// of the smallest encrypted ones are read; `false` when every one failed.
+    /// 7z cannot tell a wrong password from damage, so an archive damaged in
+    /// all of them is refused as well. Trouble that is about neither (the
+    /// helper could not run) is left for the extraction to report.
+    fn password_fits(&self, handle: u32) -> bool {
+        #[derive(Default)]
+        struct Probe {
+            accepted: bool,
+            failed: bool,
+        }
+        impl ReadManySink for Probe {
+            fn begin(&mut self, _: &EntryInfo) -> io::Result<()> {
+                Ok(())
+            }
+            fn data(&mut self, _: &[u8]) -> io::Result<()> {
+                // An encrypted file's bytes come only after its check passed: enough.
+                self.accepted = true;
+                Err(io::Error::other("the password was accepted"))
+            }
+            fn finish(&mut self, _: &EntryInfo, outcome: &EntryOutcome) -> io::Result<()> {
+                self.accepted |= outcome.is_clean();
+                self.failed |= !outcome.is_clean();
+                Ok(())
+            }
+        }
+        let Ok(s) = self.session(handle) else {
+            return true;
+        };
+        let mut files: Vec<(u64, u64)> = s
+            .entries
+            .iter()
+            .filter(|e| {
+                e.kind == EntryKind::File && e.encryption != mochi_foreign::Encryption::None
+            })
+            .filter_map(|e| Some((e.size?, e.index)))
+            .filter(|(size, _)| (1..=MAX_PROBE_BYTES).contains(size))
+            .collect();
+        files.sort_unstable();
+        files.truncate(MAX_PROBE_FILES);
+        if files.is_empty() {
+            return true;
+        }
+        // Encrypted names: listing them proved the password already.
+        if self.client().list(&s.path, None).is_err() {
+            return true;
+        }
+        let indices: Vec<u64> = files.into_iter().map(|(_, index)| index).collect();
+        let mut probe = Probe::default();
+        let read = self
+            .client()
+            .read_many(&s.path, &indices, s.password.as_ref(), &mut probe);
+        let refused = matches!(read, Err(e) if e.code == mochi_foreign::ErrorCode::WrongPassword);
+        probe.accepted || !(probe.failed || refused)
+    }
+
+    /// The handle under which the window `owner` has `path` open.
+    pub fn handle_of_file(&self, owner: &str, path: &Path) -> Option<u32> {
+        let g = lock(&self.inner);
+        g.open
+            .iter()
+            .find(|(h, s)| {
+                g.owners.get(h).is_some_and(|o| o == owner)
+                    && crate::windows::same_file(&s.path, path)
+            })
+            .map(|(h, _)| *h)
+    }
+
+    /// How many names extracting everything into `folder` would find taken
+    /// (nothing is written). A quick verb never adds to or replaces what is
+    /// there, so a folder that exists counts too.
+    pub fn collisions(&self, handle: u32, folder: &Path) -> Result<u64> {
+        let s = self.session(handle)?;
+        let mut root = OsRestoreDir::open(folder)?;
+        let plan = plan_foreign(
+            &core_entries(&s.entries),
+            &[],
+            &mut root,
+            mochi_core::restore::OnExisting::Keep,
+        )?;
+        Ok(plan
+            .preflight
+            .exceptions
+            .iter()
+            .filter(|(_, kind)| matches!(kind, ExceptionKind::Collision))
+            .count() as u64)
     }
 
     pub fn close(&self, handle: u32) -> bool {

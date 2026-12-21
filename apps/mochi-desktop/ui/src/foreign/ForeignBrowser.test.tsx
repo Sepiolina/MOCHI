@@ -206,7 +206,7 @@ test("names that are encrypted ask for the password, which is sent once and clea
   renderWindow();
   await chooseOther(user);
   const note = await screen.findByTestId("foreign-password-note");
-  expect(note).toHaveTextContent("names are encrypted");
+  expect(note).toHaveTextContent("This archive is encrypted");
   const input = screen.getByTestId("foreign-password-input") as HTMLInputElement;
   expect(input.type).toBe("password");
   await user.type(input, "first");

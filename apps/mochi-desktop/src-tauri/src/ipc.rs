@@ -1481,6 +1481,13 @@ impl Secret {
     pub fn passphrase(&self) -> mochi_core::Result<mochi_format::secret::Passphrase> {
         mochi_format::secret::Passphrase::new(&self.0).map_err(mochi_core::MochiError::from)
     }
+
+    /// The text as a ZIP, 7z or RAR password: the bytes typed, unchanged (the
+    /// foreign formats define no normalisation). `mochi_foreign::Password`
+    /// takes them over and zeroizes them.
+    pub fn foreign_password(&self) -> Vec<u8> {
+        self.0.as_bytes().to_vec()
+    }
 }
 
 /// Identifies an archive that is waiting for its passphrase.

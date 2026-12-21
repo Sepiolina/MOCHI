@@ -4,6 +4,7 @@ import { TransferProgress } from "../progress/TransferProgress";
 import { useTransferRate } from "../progress/useTransferRate";
 import { formatSize } from "../browser/format";
 import { progressText as extractProgress } from "../extract/messages";
+import { extractNote as foreignExtractNote } from "../foreign/messages";
 import { formatNumber, t, tc, useLocale } from "../i18n";
 import {
   cancelQuick,
@@ -137,7 +138,7 @@ function finished(event: QuickEvent): View | null {
         warn: event.skipped > 0,
         details: {
           rows,
-          notes: [plain ? t("quick.exportNote") : add ? localCommitNote() : t("quick.extractNote")],
+          notes: [plain ? t("quick.exportNote") : add ? localCommitNote() : event.foreign ? foreignExtractNote() : t("quick.extractNote")],
         },
         record,
         opened: event.opened_folder,

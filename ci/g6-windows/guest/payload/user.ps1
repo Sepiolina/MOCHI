@@ -149,14 +149,13 @@ $Prep = Get-Content "$GuestState\prep.json" -Raw | ConvertFrom-Json
 $shellExtClsid = '{508772cd-d924-4b90-8b87-37fd5d593932}'
 $mochiVerbs = [ordered]@{
   'MochiOpen'            = @('--open', 'Open with MOCHI')
-  'MochiExtractHere'     = @('--extract-here', 'Extract here')
   'MochiExtractToFolder' = @('--extract-to-folder', 'Extract to a new folder')
 }
-# Callers keep their item ids; this maps them to the static verb key, or (the DLL's two entries,
+# Callers keep their item ids; this maps them to the static verb key, or (the DLL's entries,
 # which have no registry command) to the option the DLL passes.
-$itemVerbKey = @{ '10Open' = 'MochiOpen'; '20ExtractHere' = 'MochiExtractHere'; '30ExtractToFolder' = 'MochiExtractToFolder' }
-$dllOptions = @{ '40Add' = '--add-now'; '50AddPanel' = '--add' }
-$legacyMenuKeys = @('SystemFileAssociations\.mochi\shell\MochiMenu', '*\shell\MochiMenu', 'Directory\shell\MochiMenu',
+$itemVerbKey = @{ '10Open' = 'MochiOpen'; '30ExtractToFolder' = 'MochiExtractToFolder' }
+$dllOptions = @{ '20ExtractHere' = '--extract-here'; '40Add' = '--add-now'; '50AddPanel' = '--add' }
+$legacyMenuKeys = @('SystemFileAssociations\.mochi\shell\MochiExtractHere', 'SystemFileAssociations\.mochi\shell\MochiMenu', '*\shell\MochiMenu', 'Directory\shell\MochiMenu',
                     '*\shell\MochiAdd', 'Directory\shell\MochiAdd')
 $foreignExts = 'zip', '7z', 'rar', 'tar', 'tgz', 'gz'
 $classesRoot = [Microsoft.Win32.Registry]::ClassesRoot

@@ -42,7 +42,7 @@ export const foreign = {
   "foreign.folderFailed": "ตรวจโฟลเดอร์ไม่สำเร็จ",
   "foreign.wrongPassword": "รหัสผ่านนี้เปิดไฟล์บีบอัดไม่ได้ ลองอีกครั้ง",
   "foreign.needPassword":
-    "ชื่อรายการในไฟล์บีบอัดนี้ถูกเข้ารหัส ต้องใช้รหัสผ่านก่อนจึงจะแสดงรายการได้",
+    "ไฟล์บีบอัดนี้ถูกเข้ารหัส ป้อนรหัสผ่านเพื่อเปิด",
   "foreign.passwordGroup": "รหัสผ่าน",
   "foreign.password": "รหัสผ่าน",
   "foreign.passwordSubmit": "เปิด",

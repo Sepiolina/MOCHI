@@ -40,7 +40,7 @@ export const foreign = {
   "foreign.folderFailed": "Could not check the folder",
   "foreign.wrongPassword": "That password did not open the archive. Try again.",
   "foreign.needPassword":
-    "This archive's names are encrypted, so a password is needed before it can be listed.",
+    "This archive is encrypted. Enter its password to open it.",
   "foreign.passwordGroup": "Password",
   "foreign.password": "Password",
   "foreign.passwordSubmit": "Open",

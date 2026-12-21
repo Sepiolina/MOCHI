@@ -28,8 +28,8 @@
 ;                        and "Directory\Background".
 ;                        The DLL starts the app with the paths of the whole selection in
 ;                        ONE process; it parses nothing and writes nothing itself.
-;                     2. Three static verbs on .mochi files only (flat, next to the above):
-;                        Open with MOCHI / Extract here / Extract to a new folder, one
+;                     2. Two static verbs on .mochi files only (flat, next to the above):
+;                        Open with MOCHI / Extract to a new folder, one
 ;                        process per item as before.
 ;                   The app parses and validates every argument in Rust
 ;                   (src-tauri/src/launch.rs). A path is never joined into a shell string;
@@ -116,8 +116,10 @@
 !macroend
 
 ; What earlier versions registered and the current one does not: the four flat verbs
-; of 0.1.0 on every file and folder, and the cascade "MochiMenu" of 0.9.x.
+; of 0.1.0 on every file and folder, the cascade "MochiMenu" of 0.9.x, and the flat
+; "Extract here" on .mochi files (to 0.9.28; the shell extension draws "Extract Here").
 !macro MochiDeleteLegacyVerbs
+  !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiExtractHere"
   !insertmacro MochiDeleteVerb "*" "MochiAdd"
   !insertmacro MochiDeleteVerb "Directory" "MochiAdd"
   !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiMenu"
@@ -337,11 +339,10 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   ; Explorer menu: the shell extension (Add to archive..., Add to "<Name>.mochi") on
-  ; every file and folder, three flat verbs on .mochi files; earlier layouts removed.
+  ; every file and folder, two flat verbs on .mochi files; earlier layouts removed.
   !insertmacro MochiDeleteLegacyVerbs
   !insertmacro MochiRegisterShellExt
   !insertmacro MochiWriteItem "SystemFileAssociations\.mochi" "MochiOpen" "Open with ${PRODUCTNAME}" "--open"
-  !insertmacro MochiWriteItem "SystemFileAssociations\.mochi" "MochiExtractHere" "Extract here" "--extract-here"
   !insertmacro MochiWriteItem "SystemFileAssociations\.mochi" "MochiExtractToFolder" "Extract to a new folder" "--extract-to-folder"
   ; Older versions of the DLL (locked ones are renamed aside and deleted at restart).
   !insertmacro MochiSweepShellExt "${MOCHI_SHELLEXT_DLL}"
@@ -384,7 +385,6 @@
   !insertmacro MochiDeleteLegacyVerbs
   !insertmacro MochiUnregisterShellExt
   !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiOpen"
-  !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiExtractHere"
   !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiExtractToFolder"
   DeleteRegKey /ifempty HKCU "${MOCHI_CLASSES}\SystemFileAssociations\.mochi"
   ; The DLL itself (Tauri's uninstaller cannot delete it while Explorer has it loaded).

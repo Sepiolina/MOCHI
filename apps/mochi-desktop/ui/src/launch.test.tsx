@@ -94,6 +94,15 @@ function backend() {
         return true;
       case "plan_extract":
         return { destination: "/home/me/photos", entries: 4, existing: [], existing_total: 0, merged_folders: 0, conflicts: [], conflicts_total: 0, case_insensitive: false };
+      case "plan_extract_foreign":
+        return {
+          plan: { destination: "/home/me/zips", entries: 4, existing: [], existing_total: 0, merged_folders: 0, conflicts: [], conflicts_total: 0, case_insensitive: false },
+          skipped_kinds: 0,
+        };
+      case "extract_wizard_setup":
+        return { destination: "/home/me/Desktop", recent: [], open_folder: true };
+      case "preview_extract_to":
+        return { state: "ready", target: "/home/me/Desktop/photos", creates: false, taken: null };
     }
     throw new Error(`unexpected command ${cmd}`);
   });
@@ -145,6 +154,66 @@ test("an extract verb shows the plan for the folder Rust chose, and writes nothi
   expect(screen.getByTestId("extract-confirm")).toBeEnabled();
 });
 
+// Owner request 2026-12-21: "Extract Files..." on an archive in Explorer asks where to extract it.
+test("Extract Files... on a .mochi archive opens Extract to... for everything", async () => {
+  const b = backend();
+  render(<Browser />);
+  await screen.findByTestId("start-screen");
+  b.launch({ event: "opened", archive: summary(7, "photos.mochi"), extract: false });
+  b.launch({ event: "extract", handle: 7, foreign: false, choose: true });
+  expect(await screen.findByTestId("extract-to-dialog")).toBeVisible();
+  await waitFor(() => expect(screen.getByTestId("extract-to-ok")).toBeEnabled());
+  const cmds = b.calls.map((c) => c.cmd);
+  expect(cmds).not.toContain("start_job");
+  expect(cmds).not.toContain("plan_extract");
+});
+
+test("Extract Files... on an encrypted .mochi archive asks for the passphrase first", async () => {
+  const b = backend();
+  render(<Browser />);
+  await screen.findByTestId("start-screen");
+  b.launch({ event: "needs_passphrase", pending: 5, file_name: "vault.mochi" });
+  b.launch({ event: "extract", handle: null, foreign: false, choose: true });
+  await userEvent.type(await screen.findByTestId("unlock-input"), "SECRET");
+  expect(screen.queryByTestId("extract-to-dialog")).toBeNull();
+  await userEvent.click(screen.getByTestId("unlock-submit"));
+  expect(await screen.findByTestId("extract-to-dialog")).toBeVisible();
+});
+
+test("Extract Files... on a ZIP opens Extract to..., after its password if it needs one", async () => {
+  const b = backend();
+  render(<Browser foreign={<ForeignBrowser />} />);
+  await screen.findByTestId("start-screen");
+  b.launch({ event: "foreign_opened", archive: foreignSummary(11, "photos.zip") });
+  b.launch({ event: "extract", handle: 11, foreign: true, choose: true });
+  expect(await screen.findByTestId("extract-to-dialog")).toBeVisible();
+  await userEvent.click(screen.getByTestId("extract-to-cancel"));
+  expect(screen.queryByTestId("extract-to-dialog")).toBeNull();
+  expect(b.calls.map((c) => c.cmd)).not.toContain("start_job");
+});
+
+test("a password-protected ZIP is unlocked, then Extract to... opens; giving up opens nothing", async () => {
+  const b = backend();
+  render(<Browser foreign={<ForeignBrowser />} />);
+  await screen.findByTestId("start-screen");
+  b.launch({ event: "foreign_password", wrong: false });
+  b.launch({ event: "extract", handle: null, foreign: true, choose: true });
+  await userEvent.type(await screen.findByTestId("foreign-password-input"), "SECRET");
+  await userEvent.click(screen.getByTestId("foreign-password-submit"));
+  expect(await screen.findByTestId("extract-to-dialog")).toBeVisible();
+});
+
+test("Extract Here with a name in the way shows the plan for the folder Rust chose", async () => {
+  const b = backend();
+  render(<Browser foreign={<ForeignBrowser />} />);
+  await screen.findByTestId("start-screen");
+  b.launch({ event: "foreign_opened", archive: foreignSummary(11, "photos.zip") });
+  b.launch({ event: "extract", handle: 11, foreign: true, choose: false });
+  expect(await screen.findByTestId("foreign-plan")).toHaveTextContent("/home/me/zips");
+  expect(b.calls.find((c) => c.cmd === "plan_extract_foreign")?.args).toMatchObject({ handle: 11, keys: [], pick: false });
+  expect(b.calls.map((c) => c.cmd)).not.toContain("start_job");
+});
+
 test("a launch that failed is shown as text, hostile markup inert", async () => {
   const b = backend();
   const { container } = render(<Browser />);
@@ -160,12 +229,11 @@ test("a problem reported while a foreign archive is open is still visible", asyn
   // As in the app: the foreign browser is one of the window's tools, so its archive takes the stage.
   render(<Browser foreign={<ForeignBrowser />} />);
   await screen.findByTestId("start-screen");
-  // An extract verb on a ZIP: Rust opens it for browsing, then says why nothing was extracted.
   b.launch({ event: "foreign_opened", archive: foreignSummary(11, "verb.zip") });
   expect(await screen.findByTestId("foreign-meta")).toHaveTextContent("verb.zip");
-  b.launch({ event: "problem", message: "verb.zip: extracting from the shell is for .mochi archives" });
+  b.launch({ event: "problem", message: "other.zip cannot be read" });
   const alert = await screen.findByTestId("browse-error");
-  expect(alert).toHaveTextContent("extracting from the shell is for .mochi");
+  expect(alert).toHaveTextContent("other.zip cannot be read");
   expect(alert).toBeVisible();
 });
 

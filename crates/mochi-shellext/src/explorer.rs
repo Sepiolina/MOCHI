@@ -1,6 +1,7 @@
 //! The Windows 11 menu: one top-level `IExplorerCommand`, "MOCHI" with the
 //! app's icon, whose submenu holds the same entries as the classic
-//! `IContextMenu` in `shell.rs` (Add to archive..., Add to "<Name>.mochi",
+//! `IContextMenu` in `shell.rs` (Extract Files... and Extract Here on archives,
+//! Add to archive..., Add to "<Name>.mochi",
 //! Find in MOCHI archives), each with the icon too, as WinRAR's does. Windows
 //! 11 would group separate entries of one package under its name anyway, but
 //! without an icon (owner request 2026-12-17).
@@ -49,6 +50,9 @@ pub const CLSID_WIN11_MENU_BACKGROUND: GUID =
 pub const CLSID_WIN11_PANEL: GUID = GUID::from_u128(0x91179b38_184f_47ae_a81f_cd3fef9d37fa);
 pub const CLSID_WIN11_NOW: GUID = GUID::from_u128(0x41c4b78e_65a1_46a6_bc8d_cf4db9c46123);
 pub const CLSID_WIN11_FIND: GUID = GUID::from_u128(0x01654bb7_ff79_436d_903c_c473220c1aa6);
+
+pub const CLSID_WIN11_EXTRACT_FILES: GUID = GUID::from_u128(0x2d1f6c0e_6a3b_4c52_9f0d_7e5a81c4b396);
+pub const CLSID_WIN11_EXTRACT_HERE: GUID = GUID::from_u128(0xe84b7a15_0c9d_4f6e_a2b8_35d67f1e9c04);
 
 /// The top-level menu a registered class id stands for, if it is one of ours.
 pub fn menu_for(clsid: &GUID) -> Option<Menu> {
@@ -179,6 +183,8 @@ impl IExplorerCommand_Impl for ExplorerEntry_Impl {
             Ok(match self.node {
                 Node::Root(Menu::Selection) => CLSID_WIN11_MENU,
                 Node::Root(Menu::Background) => CLSID_WIN11_MENU_BACKGROUND,
+                Node::Leaf(Command::ExtractFiles) => CLSID_WIN11_EXTRACT_FILES,
+                Node::Leaf(Command::ExtractHere) => CLSID_WIN11_EXTRACT_HERE,
                 Node::Leaf(Command::Panel) => CLSID_WIN11_PANEL,
                 Node::Leaf(Command::Now) => CLSID_WIN11_NOW,
                 Node::Leaf(Command::Find) => CLSID_WIN11_FIND,

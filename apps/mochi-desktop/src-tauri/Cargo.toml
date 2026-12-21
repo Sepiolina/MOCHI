@@ -70,6 +70,9 @@ trash = "5"
 drag = "2.1.1"
 
 [dev-dependencies]
+# Only its pure `plan` module: a test compares the menu's list of archives and
+# its verbs with the app's own.
+mochi-shellext = { path = "../../../crates/mochi-shellext" }
 mochi-testkit.workspace = true
 tempfile.workspace = true
 blake3.workspace = true

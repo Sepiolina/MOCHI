@@ -150,6 +150,9 @@ export function ForeignBrowser() {
   const [extracted, setExtracted] = useState(false);
   // The "Extract to..." window is open.
   const [wizard, setWizard] = useState(false);
+  // The shell asked to extract: once that archive (`null`: the one whose password is
+  // being asked for) is open, show "Extract to...", or the plan for the folder Rust chose.
+  const [launchExtract, setLaunchExtract] = useState<{ handle: number | null; choose: boolean } | null>(null);
   // The plan's folder is a new one made inside the folder the user chose.
   const [madeFolder, setMadeFolder] = useState(false);
   // Set while the running job extracts into a folder Rust just made for it.
@@ -252,9 +255,13 @@ export function ForeignBrowser() {
       subscribeLaunches((event) => {
         if (event.event === "foreign_opened") {
           setError(null);
+          setLaunchExtract(null);
           void launchedRef.current?.show(event.archive);
+        } else if (event.event === "extract" && event.foreign) {
+          setLaunchExtract({ handle: event.handle, choose: event.choose });
         } else if (event.event === "foreign_password") {
           setError(null);
+          setLaunchExtract(null);
           launchedRef.current?.ask(event.wrong);
         }
       }),
@@ -425,6 +432,33 @@ export function ForeignBrowser() {
     const keys = selectedRows.flatMap((r) => (r.key === null ? [] : [r.key]));
     const only = selectedRows.length === 1 ? (selectedRows[0]?.name ?? null) : null;
     planFor(keys, only, keys.length, true);
+  };
+
+  const launchExtractRef = useRef<((choose: boolean) => void) | null>(null);
+  useEffect(() => {
+    launchExtractRef.current = (choose) => {
+      setLaunchExtract(null);
+      if (jobBusy) return;
+      // Everything, whatever the list has selected.
+      clearFolderSel();
+      clearHitSel();
+      if (choose) {
+        setPlan(null);
+        setWizard(true);
+      } else planFor([], null, 0, false);
+    };
+  });
+  useEffect(() => {
+    if (launchExtract === null || handle === null) return;
+    if (launchExtract.handle !== null && launchExtract.handle !== handle) return;
+    const { choose } = launchExtract;
+    queueMicrotask(() => launchExtractRef.current?.(choose));
+  }, [launchExtract, handle]);
+
+  /** The user gave up on the password: nothing opens, so nothing is extracted either. */
+  const giveUpPassword = () => {
+    setAsk(null);
+    setLaunchExtract(null);
   };
 
   const cancel = () => {
@@ -888,7 +922,7 @@ export function ForeignBrowser() {
               heading={t("foreign.passwordGroup")}
               testId="foreign-password"
               fallbackId="foreign-heading"
-              onClose={() => setAsk(null)}
+              onClose={giveUpPassword}
             >
               <form
                 onSubmit={(e) => {
@@ -907,7 +941,7 @@ export function ForeignBrowser() {
                   <button type="submit" className="primary" data-testid="foreign-password-submit" disabled={busy}>
                     {t("foreign.passwordSubmit")}
                   </button>
-                  <button type="button" data-testid="foreign-password-cancel" onClick={() => setAsk(null)}>
+                  <button type="button" data-testid="foreign-password-cancel" onClick={giveUpPassword}>
                     {t("common.cancel")}
                   </button>
                 </div>

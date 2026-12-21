@@ -1125,7 +1125,7 @@ pub async fn open_foreign_archive(
         };
         let opened = launches.while_opening(&win.label, &path, || {
             foreign
-                .open_as(&win.label, &path, password.map(String::into_bytes))
+                .open_checked(&win.label, &path, password.map(String::into_bytes))
                 .map(Some)
         });
         launches.refresh_title(&win.label);

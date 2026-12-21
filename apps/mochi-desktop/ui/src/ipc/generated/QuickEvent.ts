@@ -64,4 +64,9 @@ opened_folder: boolean,
  * The folder can be renamed or moved from the result: it is the new
  * folder "Extract to new folder" made.
  */
-movable: boolean, } | { "event": "cancelled", action: QuickAction, } | { "event": "failed", code: string, message: string, } | { "event": "aborted", message: string, };
+movable: boolean, 
+/**
+ * Extracted from a ZIP, 7z, RAR or tar: its files were checked only by
+ * what that format has.
+ */
+foreign: boolean, } | { "event": "cancelled", action: QuickAction, } | { "event": "failed", code: string, message: string, } | { "event": "aborted", message: string, };

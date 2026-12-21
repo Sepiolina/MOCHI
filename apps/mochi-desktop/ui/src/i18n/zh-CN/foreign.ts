@@ -38,7 +38,7 @@ export const foreign = {
   "foreign.startFailed": "无法启动",
   "foreign.folderFailed": "无法检查该文件夹",
   "foreign.wrongPassword": "该密码无法打开此压缩文件。请重试。",
-  "foreign.needPassword": "此压缩文件的名称已加密，需要先输入密码才能列出内容。",
+  "foreign.needPassword": "此压缩文件已加密。请输入密码以打开。",
   "foreign.passwordGroup": "密码",
   "foreign.password": "密码",
   "foreign.passwordSubmit": "打开",

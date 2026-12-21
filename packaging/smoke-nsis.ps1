@@ -36,8 +36,8 @@ function Test-OpenWith($ext) {
 
 # Every key and value this installer may add (plan D6; packaging/nsis/hooks.nsh).
 # Owner decision 2026-10-20: a flat Explorer menu. The shell extension DLL (CLSID below)
-# serves "Add to archive..." and Add to "<Name>.mochi" on every file and folder; three
-# static verbs sit on .mochi files. The cascade "MochiMenu" and the flat verbs of 0.1.0
+# serves "Add to archive..." and Add to "<Name>.mochi" on every file and folder; two
+# static verbs ("Extract here" was a third to 0.9.28) sit on .mochi files. The cascade "MochiMenu" and the flat verbs of 0.1.0
 # must be gone (an update removes them, an uninstall leaves none).
 $clsid = "{508772cd-d924-4b90-8b87-37fd5d593932}"
 $verbKeys = @(
@@ -46,10 +46,10 @@ $verbKeys = @(
   "Directory\shellex\ContextMenuHandlers\MOCHI",
   "Directory\Background\shellex\ContextMenuHandlers\MOCHI",
   "SystemFileAssociations\.mochi\shell\MochiOpen",
-  "SystemFileAssociations\.mochi\shell\MochiExtractHere",
   "SystemFileAssociations\.mochi\shell\MochiExtractToFolder"
 )
 $legacyKeys = @(
+  "SystemFileAssociations\.mochi\shell\MochiExtractHere",
   "SystemFileAssociations\.mochi\shell\MochiMenu",
   "*\shell\MochiMenu",
   "Directory\shell\MochiMenu",
@@ -192,7 +192,6 @@ function Run-Cycle([string[]]$SetupArgs, [bool]$ExpectForeign, [string]$StartPat
   # The flat static verbs on .mochi files, with their exact commands (no cascade).
   $mochiVerbs = [ordered]@{
     "MochiOpen"            = @("--open", "Open with MOCHI");
-    "MochiExtractHere"     = @("--extract-here", "Extract here");
     "MochiExtractToFolder" = @("--extract-to-folder", "Extract to a new folder")
   }
   foreach ($v in $mochiVerbs.Keys) {
@@ -214,7 +213,7 @@ function Run-Cycle([string[]]$SetupArgs, [bool]$ExpectForeign, [string]$StartPat
 
   # The Explorer shell extension (crates/mochi-shellext): one versioned DLL next to the app,
   # registered per user as an in-process COM server and as a context-menu handler for all
-  # files and folders. Its two entries are drawn by the DLL, so no verb keys exist for them.
+  # files and folders. Its entries are drawn by the DLL, so no verb keys exist for them.
   $dlls = @(Get-ChildItem $dir -Filter "mochi-shellext-*.dll")
   if ($dlls.Count -ne 1) { Fail "expected one mochi-shellext-<version>.dll in $dir, found $($dlls.Count)" }
   $dll = $dlls[0].FullName

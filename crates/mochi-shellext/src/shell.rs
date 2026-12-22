@@ -504,7 +504,10 @@ pub(crate) fn launch(verb: &str, paths: &[PathBuf]) -> Result<()> {
         .map_err(|_| E_FAIL.into())
 }
 
-use plan::{CMD_COUNT, CMD_EXTRACT_FILES, CMD_EXTRACT_HERE, CMD_FIND, CMD_NOW, CMD_PANEL};
+use plan::{
+    CMD_COUNT, CMD_EXTRACT_FILES, CMD_EXTRACT_FOLDER, CMD_EXTRACT_HERE, CMD_FIND, CMD_NOW,
+    CMD_OPEN, CMD_PANEL,
+};
 
 fn verb_for(offset: u32) -> Option<&'static str> {
     match offset {
@@ -513,6 +516,8 @@ fn verb_for(offset: u32) -> Option<&'static str> {
         CMD_FIND => Some(plan::VERB_FIND),
         CMD_EXTRACT_FILES => Some(plan::VERB_EXTRACT_FILES),
         CMD_EXTRACT_HERE => Some(plan::VERB_EXTRACT_HERE),
+        CMD_EXTRACT_FOLDER => Some(plan::VERB_EXTRACT_FOLDER),
+        CMD_OPEN => Some(plan::VERB_OPEN),
         _ => None,
     }
 }
@@ -524,6 +529,8 @@ fn canonical(offset: usize) -> Option<&'static str> {
         CMD_FIND => Some(plan::CANONICAL_FIND),
         CMD_EXTRACT_FILES => Some(plan::CANONICAL_EXTRACT_FILES),
         CMD_EXTRACT_HERE => Some(plan::CANONICAL_EXTRACT_HERE),
+        CMD_EXTRACT_FOLDER => Some(plan::CANONICAL_EXTRACT_FOLDER),
+        CMD_OPEN => Some(plan::CANONICAL_OPEN),
         _ => None,
     }
 }
@@ -633,6 +640,8 @@ impl IContextMenu_Impl for MochiMenu_Impl {
                     b if b == plan::CANONICAL_FIND.as_bytes() => CMD_FIND,
                     b if b == plan::CANONICAL_EXTRACT_FILES.as_bytes() => CMD_EXTRACT_FILES,
                     b if b == plan::CANONICAL_EXTRACT_HERE.as_bytes() => CMD_EXTRACT_HERE,
+                    b if b == plan::CANONICAL_EXTRACT_FOLDER.as_bytes() => CMD_EXTRACT_FOLDER,
+                    b if b == plan::CANONICAL_OPEN.as_bytes() => CMD_OPEN,
                     _ => return Err(E_INVALIDARG.into()),
                 }
             };
@@ -642,11 +651,15 @@ impl IContextMenu_Impl for MochiMenu_Impl {
                 return Err(E_FAIL.into());
             }
             // An entry that is not shown for this selection cannot be run by name.
-            if (offset == CMD_EXTRACT_FILES
-                && plan::extract_files_entry(&items, plan::Lang::En).is_none())
-                || (offset == CMD_EXTRACT_HERE
-                    && plan::extract_here_entry(&items, plan::Lang::En).is_none())
-            {
+            let en = plan::Lang::En;
+            let hidden = match offset {
+                CMD_OPEN => plan::open_entry(&items, en).is_none(),
+                CMD_EXTRACT_FILES => plan::extract_files_entry(&items, en).is_none(),
+                CMD_EXTRACT_FOLDER => plan::extract_folder_entry(&items, en).is_none(),
+                CMD_EXTRACT_HERE => plan::extract_here_entry(&items, en).is_none(),
+                _ => false,
+            };
+            if hidden {
                 return Err(E_INVALIDARG.into());
             }
             // Find is given the folders only; the others get the whole selection.
@@ -678,6 +691,8 @@ impl IContextMenu_Impl for MochiMenu_Impl {
                 CMD_PANEL => "Choose options and add to an archive",
                 CMD_EXTRACT_FILES => "Choose a folder and extract the archive into it",
                 CMD_EXTRACT_HERE => "Extract into the folder the archive is in",
+                CMD_EXTRACT_FOLDER => "Extract into a new folder named after the archive",
+                CMD_OPEN => "Open the archive in MOCHI",
                 CMD_FIND => "Search the file names inside every MOCHI archive in the folders",
                 _ => "Add to a new archive next to the selection",
             };

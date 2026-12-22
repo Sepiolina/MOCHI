@@ -1,7 +1,7 @@
 //! The Windows 11 menu: one top-level `IExplorerCommand`, "MOCHI" with the
 //! app's icon, whose submenu holds the same entries as the classic
-//! `IContextMenu` in `shell.rs` (Extract Files... and Extract Here on archives,
-//! Add to archive..., Add to "<Name>.mochi",
+//! `IContextMenu` in `shell.rs` (on archives Open with MOCHI, Extract Files...,
+//! Extract to "<name>\" and Extract Here; Add to archive..., Add to "<Name>.mochi",
 //! Find in MOCHI archives), each with the icon too, as WinRAR's does. Windows
 //! 11 would group separate entries of one package under its name anyway, but
 //! without an icon (owner request 2026-12-17).
@@ -18,7 +18,7 @@
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use std::sync::atomic::AtomicUsize;
@@ -26,14 +26,14 @@ use std::sync::atomic::AtomicUsize;
 use windows::core::{implement, Ref, Result, BOOL, GUID, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, E_NOTIMPL, E_POINTER, S_FALSE, S_OK};
 use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx};
-use windows::Win32::System::SystemServices::SFGAO_FOLDER;
+use windows::Win32::System::SystemServices::{SFGAO_FOLDER, SFGAO_STREAM};
 use windows::Win32::UI::Shell::{
     IEnumExplorerCommand, IEnumExplorerCommand_Impl, IExplorerCommand, IExplorerCommand_Impl,
-    IShellItemArray, SHStrDupW, ECF_DEFAULT, ECF_HASSUBCOMMANDS, ECS_ENABLED, ECS_HIDDEN,
-    SIGDN_FILESYSPATH,
+    IShellItem, IShellItemArray, SHStrDupW, ECF_DEFAULT, ECF_HASSUBCOMMANDS, ECS_ENABLED,
+    ECS_HIDDEN, SIGDN_FILESYSPATH,
 };
 
-use crate::plan::{Command, Item, Menu, WIN11_MENU_TITLE};
+use crate::plan::{is_archive_name, Command, Item, Menu, WIN11_MENU_TITLE};
 use crate::shell::{
     app_path, command_units, display_language, guard, launch, wide, LIVE_OBJECTS,
     MAX_COMMAND_UNITS, MAX_ITEMS, MAX_STAT,
@@ -50,7 +50,9 @@ pub const CLSID_WIN11_MENU_BACKGROUND: GUID =
 pub const CLSID_WIN11_PANEL: GUID = GUID::from_u128(0x91179b38_184f_47ae_a81f_cd3fef9d37fa);
 pub const CLSID_WIN11_NOW: GUID = GUID::from_u128(0x41c4b78e_65a1_46a6_bc8d_cf4db9c46123);
 pub const CLSID_WIN11_FIND: GUID = GUID::from_u128(0x01654bb7_ff79_436d_903c_c473220c1aa6);
-
+pub const CLSID_WIN11_OPEN: GUID = GUID::from_u128(0x5c3e9a27_b1f4_4d08_8e65_f2097ad3c61b);
+pub const CLSID_WIN11_EXTRACT_FOLDER: GUID =
+    GUID::from_u128(0x97a0d4f3_2e68_4b1c_b7d9_16c85e30fa42);
 pub const CLSID_WIN11_EXTRACT_FILES: GUID = GUID::from_u128(0x2d1f6c0e_6a3b_4c52_9f0d_7e5a81c4b396);
 pub const CLSID_WIN11_EXTRACT_HERE: GUID = GUID::from_u128(0xe84b7a15_0c9d_4f6e_a2b8_35d67f1e9c04);
 
@@ -128,12 +130,9 @@ fn read_items(array: Option<&IShellItemArray>) -> Vec<Item> {
         if path.as_os_str().is_empty() {
             return Vec::new();
         }
-        // The shell knows whether the item is a folder without touching the
-        // disk; up to MAX_STAT items are asked, the rest count as files.
-        let is_dir = i < MAX_STAT
-            // SAFETY: `item` is live; SFGAO_FOLDER is a plain attribute query.
-            && unsafe { item.GetAttributes(SFGAO_FOLDER) }
-                .is_ok_and(|a| a.0 & SFGAO_FOLDER.0 != 0);
+        // The shell knows whether the item is a folder; up to MAX_STAT items are
+        // asked, the rest count as files.
+        let is_dir = i < MAX_STAT && is_real_folder(&item, &path);
         items.push(Item { path, is_dir });
     }
     let paths: Vec<PathBuf> = items.iter().map(|i| i.path.clone()).collect();
@@ -141,6 +140,20 @@ fn read_items(array: Option<&IShellItemArray>) -> Vec<Item> {
         return Vec::new();
     }
     items
+}
+
+/// Whether an item is a folder on disk. The shell also calls a file a folder
+/// when Explorer can browse into it: a `.zip`, and on newer Windows 11 `.7z`,
+/// `.rar`, `.tar` and more (owner report 2026-12-22: those archives had no
+/// extract entries). Such a file has a stream as well, which a folder has not;
+/// and for a "folder" named like an archive the disk has the last word.
+fn is_real_folder(item: &IShellItem, path: &Path) -> bool {
+    // SAFETY: `item` is live; this is a plain attribute query.
+    let Ok(is) = (unsafe { item.GetAttributes(SFGAO_FOLDER | SFGAO_STREAM) }) else {
+        return false;
+    };
+    is.0 & (SFGAO_FOLDER | SFGAO_STREAM).0 == SFGAO_FOLDER.0
+        && (!is_archive_name(path) || std::fs::metadata(path).is_ok_and(|m| m.is_dir()))
 }
 
 /// A string the shell frees with CoTaskMemFree.
@@ -183,6 +196,8 @@ impl IExplorerCommand_Impl for ExplorerEntry_Impl {
             Ok(match self.node {
                 Node::Root(Menu::Selection) => CLSID_WIN11_MENU,
                 Node::Root(Menu::Background) => CLSID_WIN11_MENU_BACKGROUND,
+                Node::Leaf(Command::Open) => CLSID_WIN11_OPEN,
+                Node::Leaf(Command::ExtractFolder) => CLSID_WIN11_EXTRACT_FOLDER,
                 Node::Leaf(Command::ExtractFiles) => CLSID_WIN11_EXTRACT_FILES,
                 Node::Leaf(Command::ExtractHere) => CLSID_WIN11_EXTRACT_HERE,
                 Node::Leaf(Command::Panel) => CLSID_WIN11_PANEL,
@@ -325,4 +340,94 @@ impl IEnumExplorerCommand_Impl for SubCommands_Impl {
 /// Make the top-level entry for `menu` as an `IUnknown` (for the class factory).
 pub fn create(menu: Menu) -> windows::core::IUnknown {
     ExplorerEntry::new(Node::Root(menu)).into()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod tests {
+    use super::*;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    use windows::Win32::UI::Shell::{
+        SHCreateItemFromParsingName, SHCreateShellItemArrayFromShellItem,
+    };
+
+    fn shell_item(path: &Path) -> IShellItem {
+        let w = wide(path.to_str().unwrap());
+        // SAFETY: `w` is NUL-terminated and outlives the call.
+        unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None) }.unwrap()
+    }
+
+    /// What Explorer would draw for a right-click on `path`: the titles of the
+    /// submenu's entries that are not hidden.
+    fn shown_titles(path: &Path) -> Vec<String> {
+        // SAFETY: the shell item is live for the call.
+        let array: IShellItemArray =
+            unsafe { SHCreateShellItemArrayFromShellItem(&shell_item(path)) }.unwrap();
+        let root: IExplorerCommand = ExplorerEntry::new(Node::Root(Menu::Selection)).into();
+        // SAFETY: a live command of ours, called on this thread.
+        let commands = unsafe { root.EnumSubCommands() }.unwrap();
+        let mut titles = Vec::new();
+        loop {
+            let mut one = [None];
+            // SAFETY: `one` has room for the one entry asked for.
+            if unsafe { commands.Next(&mut one, None) } != S_OK {
+                return titles;
+            }
+            let command = one[0].take().unwrap();
+            // SAFETY: `array` is live; the title is a CoTaskMem string freed once.
+            unsafe {
+                if command.GetState(&array, false).unwrap() == ECS_ENABLED.0 as u32 {
+                    let title = command.GetTitle(&array).unwrap();
+                    titles.push(title.to_string().unwrap());
+                    CoTaskMemFree(Some(title.0 as *const _));
+                }
+            }
+        }
+    }
+
+    /// Windows calls a `.zip` a folder (Explorer opens it as one), which hid the
+    /// extract entries on it and offered Find (owner report 2026-12-22).
+    #[test]
+    fn real_archives_get_the_extract_entries_and_a_folder_does_not() {
+        // SAFETY: initialises COM for this test's own thread.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.unwrap();
+        let dir = std::env::temp_dir().join(format!("mochi-shellext-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("photos.zip")).unwrap();
+        // An empty ZIP: its end record alone.
+        let mut empty = b"PK\x05\x06".to_vec();
+        empty.resize(22, 0);
+        let zip = dir.join("silent-wire(1).zip");
+        std::fs::write(&zip, empty).unwrap();
+        std::fs::write(dir.join("a.txt"), b"a").unwrap();
+
+        // The case this is about: the shell does say "folder" for the file.
+        // SAFETY: a live shell item, plain attribute query.
+        let says = unsafe { shell_item(&zip).GetAttributes(SFGAO_FOLDER) }.unwrap();
+        assert_ne!(says.0 & SFGAO_FOLDER.0, 0, "Windows browses into ZIP files");
+
+        let lang = display_language();
+        let on_zip = shown_titles(&zip);
+        // Every other archive type, whichever of them this Windows browses into.
+        for suffix in crate::plan::ARCHIVE_SUFFIXES {
+            let archive = dir.join(format!("b{suffix}"));
+            std::fs::write(&archive, b"x").unwrap();
+            let titles = shown_titles(&archive);
+            assert_eq!(titles.len(), 6, "{suffix}: {titles:?}");
+            assert_eq!(titles[3], lang.extract_here_label(), "{suffix}");
+        }
+        let on_folder = shown_titles(&dir.join("photos.zip"));
+        let on_text = shown_titles(&dir.join("a.txt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(on_zip.len(), 6, "{on_zip:?}");
+        assert_eq!(on_zip[0], lang.open_label());
+        assert_eq!(on_zip[1], lang.extract_files_label());
+        assert!(on_zip[2].contains("silent-wire(1)\\"), "{on_zip:?}");
+        assert_eq!(on_zip[3], lang.extract_here_label());
+        assert!(on_zip[5].contains("silent-wire(1).mochi"), "{on_zip:?}");
+        // A folder, even one named like an archive, keeps Find and no Extract.
+        assert_eq!(on_folder.len(), 3, "{on_folder:?}");
+        assert_eq!(on_folder[2], lang.find_label());
+        assert_eq!(on_text.len(), 2, "{on_text:?}");
+    }
 }

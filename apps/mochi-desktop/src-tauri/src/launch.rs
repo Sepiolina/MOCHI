@@ -53,7 +53,7 @@
 //!   --open                  the same, explicitly ("Open with MOCHI")
 //!   --extract-to            open PATH and ask where to extract it
 //!   --extract-here          quick: extract each PATH into its archive's folder
-//!   --extract-to-folder     quick: extract PATH into a new folder named for it
+//!   --extract-to-folder     quick: extract each PATH into a new folder named for it
 //!   --add                   quick: the Add form for PATH... (name, format, OK)
 //!   --add-now               quick: add PATH... to a new archive next to it
 //!   --find                  MOCHI Find: search the names inside every .mochi under
@@ -242,7 +242,7 @@ pub fn parse<S: AsRef<OsStr>>(args: &[S], cwd: &Path) -> Result<Option<Launch>, 
         // Find without a folder (the app-menu launcher) opens the Find tool.
         (Verb::Find, _) => Ok(Some(Launch { verb, paths })),
         (_, 0) => refuse("the command needs a path"),
-        (Verb::Add | Verb::AddNow | Verb::ExtractHere, _) | (_, 1) => {
+        (Verb::Add | Verb::AddNow | Verb::ExtractHere | Verb::ExtractToFolder, _) | (_, 1) => {
             Ok(Some(Launch { verb, paths }))
         }
         _ => refuse("one archive at a time: give a single path"),
@@ -1305,7 +1305,8 @@ mod tests {
         assert!(parsed(&["--add"]).is_err());
         assert!(parsed(&["--add-now"]).is_err());
         assert!(parsed(&["--extract-to", "a", "b"]).is_err(), "one archive");
-        assert!(parsed(&["--extract-to-folder", "a", "b"]).is_err());
+        let l = parsed(&["--extract-to-folder", "a", "b"]).unwrap().unwrap();
+        assert_eq!((l.verb, l.paths.len()), (Verb::ExtractToFolder, 2));
         let l = parsed(&["--extract-here", "a", "b"]).unwrap().unwrap();
         assert_eq!((l.verb, l.paths.len()), (Verb::ExtractHere, 2));
         assert!(parsed(&["a.mochi", "b.mochi"]).is_err(), "one archive");
@@ -1847,8 +1848,25 @@ mod tests {
         for verb in [
             mochi_shellext::plan::VERB_EXTRACT_FILES,
             mochi_shellext::plan::VERB_EXTRACT_HERE,
+            mochi_shellext::plan::VERB_EXTRACT_FOLDER,
+            mochi_shellext::plan::VERB_OPEN,
         ] {
             assert!(Verb::from_option(verb).is_some(), "{verb}");
+        }
+        // Extract to "<name>\" names the folder a foreign archive gets.
+        for name in [
+            "a.zip",
+            "a.b.7z",
+            "a.tar.gz",
+            "a.TAR.zst",
+            "a.tgz",
+            "a (1).rar",
+        ] {
+            assert_eq!(
+                mochi_shellext::plan::extract_stem(Path::new(name)),
+                crate::extract::folder_stem(name),
+                "{name}"
+            );
         }
     }
 

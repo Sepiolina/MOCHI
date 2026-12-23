@@ -2,8 +2,8 @@
 //! decision 2026-10-20): a classic `IContextMenu` shell extension, an
 //! in-process COM DLL that the per-user installer registers under
 //! `HKCU\Software\Classes` for every file and folder, and for a folder's
-//! background. On archives it adds "Extract Files..." and "Extract Here" (owner
-//! request 2026-12-21); and it adds up to three more entries: "Add to archive..." and the dynamic
+//! background. On archives it adds "Open with MOCHI", "Extract Files...", Extract to
+//! "<name>\" and "Extract Here" (owner requests 2026-12-21, 2026-12-22); and it adds up to three more entries: "Add to archive..." and the dynamic
 //! "Add to \"<Name>.mochi\"" (any selection), and "Find in MOCHI archives" (only
 //! when the selection holds a folder, and alone on a folder's background).
 //! Windows 11 shows them under "Show more options". The same entries are
@@ -12,7 +12,7 @@
 //! the Windows 11 menu.
 //!
 //! The DLL only starts `mochi-desktop.exe` (next to the DLL) with
-//! `--extract-to|--extract-here|--add|--add-now|--find -- PATH...` through `std::process::Command`, never a
+//! `--open|--extract-to|--extract-to-folder|--extract-here|--add|--add-now|--find -- PATH...` through `std::process::Command`, never a
 //! shell string. It parses no archive and writes nothing itself. Empty on other
 //! platforms.
 

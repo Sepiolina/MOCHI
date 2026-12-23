@@ -26,9 +26,12 @@
   --pass: #1a7f37;
   --fail: #82071e;
   --on-strong: #ffffff;
-  /* The title bar's Close button under the pointer (the Windows 11 red), with
-     --on-strong for its glyph. */
+  /* The title bar's Close button under the pointer (the Windows 11 red), and its
+     glyph. */
   --close-hover: #c42b1c;
+  --on-close: #ffffff;
+  /* What shadows and the layer behind a dialog are made of. */
+  --shade: #3a2e26;
   /* The keyboard focus ring. */
   --focus: #8a3b12;
   /* File-type icons in a listing: decorative, and never a status colour. */
@@ -47,9 +50,9 @@
   --dur-3: 240ms;
   --ease-1: cubic-bezier(0.2, 0.7, 0.2, 1);
   /* Elevation: a hairline shadow for controls, a soft one for menus, a deep one for windows. */
-  --shadow-1: 0 1px 2px color-mix(in srgb, var(--fg) 12%, transparent);
-  --shadow-2: 0 1px 2px color-mix(in srgb, var(--fg) 8%, transparent), 0 8px 24px color-mix(in srgb, var(--fg) 14%, transparent);
-  --shadow-3: 0 2px 6px color-mix(in srgb, var(--fg) 10%, transparent), 0 18px 48px color-mix(in srgb, var(--fg) 24%, transparent);
+  --shadow-1: 0 1px 2px color-mix(in srgb, var(--shade) 12%, transparent);
+  --shadow-2: 0 1px 2px color-mix(in srgb, var(--shade) 8%, transparent), 0 8px 24px color-mix(in srgb, var(--shade) 14%, transparent);
+  --shadow-3: 0 2px 6px color-mix(in srgb, var(--shade) 10%, transparent), 0 18px 48px color-mix(in srgb, var(--shade) 24%, transparent);
   /* Latin first; Thai and Chinese glyphs fall through to the system fonts named
      after it. No remote fonts (the CSP is strict). */
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, Ubuntu, Cantarell, "Noto Sans", "Leelawadee UI",
@@ -60,6 +63,39 @@
   color: var(--fg);
   background: var(--bg);
   accent-color: var(--accent);
+  color-scheme: light;
+}
+/* The dark colours (owner request 2026-12-23): the same tokens, checked by the same
+   contrast test. Fills (accent, pass, fail) are light here, so the text on them is dark.
+   src/settings/themeChoice.ts sets data-theme, from Settings or from the system. */
+:root[data-theme="dark"] {
+  --bg: #1e1a17;
+  --surface: #27221e;
+  --accent-bg: #3a322b;
+  --fg: #ede6de;
+  --muted: #b5a89b;
+  --error: #ff9c96;
+  --warning: #e3b155;
+  --accent: #d9b397;
+  --accent-hover: #e6c6af;
+  --border: #40382f;
+  --border-strong: #8d7e70;
+  --pass: #6ccb85;
+  --fail: #ff9c96;
+  --on-strong: #1e1a17;
+  --close-hover: #c42b1c;
+  --on-close: #ffffff;
+  --shade: #000000;
+  --focus: #f0a47a;
+  --icon-folder: #dcae57;
+  --icon-image: #82b1e3;
+  --icon-audio: #cf90e0;
+  --icon-video: #6cbbdc;
+  --icon-archive: #cbab78;
+  --icon-code: #93c683;
+  --icon-sheet: #6cc4c1;
+  --icon-pdf: #ee8b80;
+  color-scheme: dark;
 }
 /* With the language set, name the right script's fonts first so that shared Han
    characters use the Simplified Chinese forms and Thai gets a Thai face. */
@@ -403,7 +439,7 @@ button.caption:active {
 }
 button.caption-close:hover:not(:disabled),
 button.caption-close:active {
-  color: var(--on-strong);
+  color: var(--on-close);
   background: var(--close-hover);
 }
 button.caption:focus-visible {
@@ -561,7 +597,7 @@ button.searchbox-clear {
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  box-shadow: 0 6px 18px color-mix(in srgb, var(--fg) 18%, transparent);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--shade) 18%, transparent);
 }
 .menu hr {
   width: 100%;
@@ -728,8 +764,8 @@ button.version-button[aria-expanded="true"] .icon {
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   box-shadow:
-    0 1px 2px color-mix(in srgb, var(--fg) 10%, transparent),
-    0 8px 24px color-mix(in srgb, var(--fg) 16%, transparent);
+    0 1px 2px color-mix(in srgb, var(--shade) 10%, transparent),
+    0 8px 24px color-mix(in srgb, var(--shade) 16%, transparent);
 }
 .popover[hidden] {
   display: none;
@@ -1267,26 +1303,6 @@ button.selection-action:disabled {
   width: 1.4rem;
   height: 1.4rem;
 }
-/* The start-up check found a newer version: a quiet line with one way in. */
-.update-notice {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-  white-space: nowrap;
-}
-.update-notice-text {
-  overflow: clip;
-  text-overflow: ellipsis;
-  color: var(--fg);
-}
-.statusbar button.update-notice-view {
-  min-height: 0;
-  height: 1.65rem;
-  padding: 0 0.6rem;
-  font-size: 1em;
-}
 .status-line,
 .statusbar-error {
   min-width: 0;
@@ -1356,7 +1372,7 @@ button.selection-action:disabled {
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background: color-mix(in srgb, var(--fg) 22%, transparent);
+  background: color-mix(in srgb, var(--shade) 22%, transparent);
 }
 .dialog {
   box-sizing: border-box;
@@ -1367,7 +1383,7 @@ button.selection-action:disabled {
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--fg) 30%, transparent);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shade) 30%, transparent);
 }
 .dialog-head {
   display: flex;
@@ -1922,7 +1938,7 @@ button.recent-item {
   white-space: normal;
   background: var(--surface);
   border-left: 1px solid var(--border-strong);
-  box-shadow: -6px 0 18px color-mix(in srgb, var(--fg) 14%, transparent);
+  box-shadow: -6px 0 18px color-mix(in srgb, var(--shade) 14%, transparent);
 }
 .result-drawer-head {
   display: flex;
@@ -3062,7 +3078,7 @@ button.destructive:hover:not(:disabled) {
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--fg) 22%, transparent);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--shade) 22%, transparent);
 }
 .opening-card p {
   margin: 0;
@@ -3355,6 +3371,47 @@ input[type="checkbox"].switch:disabled {
 /* ---- The archive Info window (owner request 2026-11-14) ------------------------------
    A tall bar for the ratio beside the facts, as in WinRAR's Info tab. The bar is the accent,
    never a status colour: a ratio is a fact, not a result. */
+/* Looking at a file without extracting it: the window grows with the content, and the
+   text or the image scrolls or shrinks inside it. */
+.preview-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(48rem, 100%);
+}
+.preview-dialog .dialog-head h3 {
+  overflow-wrap: anywhere;
+}
+.preview-text {
+  flex: 0 1 auto;
+  min-height: 3rem;
+  max-height: 65vh;
+  margin: 0.35rem 0;
+  padding: 0.6rem 0.75rem;
+  overflow: auto;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.preview-image {
+  display: flex;
+  justify-content: center;
+  margin: 0.35rem 0;
+  padding: 0.6rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.preview-image canvas {
+  max-width: 100%;
+  max-height: 60vh;
+}
+.preview-actions {
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
 .info-dialog {
   width: min(30rem, 100%);
 }
@@ -3717,8 +3774,8 @@ button.recent-item {
   border: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
   border-radius: 8px;
   box-shadow:
-    0 2px 4px color-mix(in srgb, var(--fg) 6%, transparent),
-    0 8px 16px color-mix(in srgb, var(--fg) 14%, transparent);
+    0 2px 4px color-mix(in srgb, var(--shade) 6%, transparent),
+    0 8px 16px color-mix(in srgb, var(--shade) 14%, transparent);
   transform-origin: top left;
   animation: mochi-menu-open var(--dur-3) var(--ease-1);
 }

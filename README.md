@@ -235,6 +235,7 @@ MOCHI is organized as a modular Rust workspace, with separate components for the
 | `crates/mochi-foreign` | Isolated readers for ZIP, 7z, RAR, and TAR. |
 | `crates/mochi-sys` | Windows system-level integration. |
 | `crates/mochi-shellext` | Windows Explorer context-menu integration. |
+| `crates/mochi-dragsource` | Dragging files out of the window on Windows. |
 | `crates/mochi-testkit` | Fault-injecting storage, golden fixtures, and testing utilities. |
 | `apps/mochi-desktop` | Cross-platform desktop application. |
 | `interop/pyverify` | Independent, read-only Python verifier implemented from the specification. |

@@ -27,6 +27,7 @@ pub mod ipc;
 pub mod jobs;
 pub mod launch;
 mod picker;
+pub mod preview;
 pub mod quick;
 pub mod recent;
 pub mod rekey;
@@ -35,6 +36,7 @@ pub mod route;
 pub mod scan;
 pub mod search;
 pub mod self_test;
+pub mod smart;
 pub mod speed;
 pub mod trashbin;
 pub mod update;
@@ -115,6 +117,7 @@ pub fn run() -> Result<(), tauri::Error> {
         .manage(recents)
         .manage(quick)
         .manage(frames)
+        .manage(preview::Previews::default())
         .on_window_event(move |window, event| {
             let label = window.label();
             // What the page's own title bar shows: maximize or restore, and
@@ -164,6 +167,8 @@ pub fn run() -> Result<(), tauri::Error> {
                         // forgets its passphrases, and nothing of any other
                         // window.
                         window_states.release(label);
+                        use tauri::Manager;
+                        window.state::<preview::Previews>().cancel(label);
                     }
                 }
                 _ => {}
@@ -223,6 +228,10 @@ pub fn run() -> Result<(), tauri::Error> {
             commands::quick_close,
             commands::quick_choose_location,
             commands::quick_add_submit,
+            commands::quick_extract_preview,
+            commands::quick_extract_browse,
+            commands::quick_extract_plan,
+            commands::quick_extract_start,
             commands::quick_set_open_folder,
             commands::quick_rename_folder,
             commands::quick_move_folder,
@@ -254,6 +263,9 @@ pub fn run() -> Result<(), tauri::Error> {
             find::find_show_folder,
             dragout::drag_out,
             dragout::drag_out_foreign,
+            preview::preview_entry,
+            preview::preview_foreign_entry,
+            preview::cancel_preview,
             frame::window_minimize,
             frame::window_toggle_maximize,
             frame::window_close,
@@ -274,6 +286,12 @@ pub fn run() -> Result<(), tauri::Error> {
                 app: app.handle().clone(),
                 states: Arc::clone(&setup_windows),
             }));
+            // The update settings before any window: a window that asks for them
+            // first would read the start-up check as off and skip it.
+            setup_updates.configure(
+                app.path().app_config_dir()?,
+                Arc::new(update::PluginBackend::new(app.handle().clone())),
+            );
             // The shell's arguments for this first launch. A quick verb opens
             // only the compact window; the main one is made if it is needed.
             let first = launch::from_environment();
@@ -289,10 +307,6 @@ pub fn run() -> Result<(), tauri::Error> {
                 scan::configure(dir.clone(), app.path().app_cache_dir()?);
                 versionexport::configure(app.path().app_cache_dir()?);
                 setup_windows.history().configure(&dir);
-                setup_updates.configure(
-                    dir,
-                    Arc::new(update::PluginBackend::new(app.handle().clone())),
-                );
             }
             first_launches.submit(first);
             // Drag-out folders left by an earlier run (an hour old or more).
@@ -402,6 +416,7 @@ impl quick::WindowHost for Windows {
             // Room for "Open the folder when done" and the rename row after an extraction.
             quick::QuickSize::Compact => (460.0, 340.0),
             quick::QuickSize::Form => (480.0, 470.0),
+            quick::QuickSize::Extract => (500.0, 380.0),
         };
         if let Some(window) = self.app.get_webview_window(label) {
             let _ = window.set_size(tauri::LogicalSize::new(width, height));

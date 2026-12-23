@@ -53,7 +53,7 @@ export interface Shell {
    * needs its password: the foreign browser shows it when `token` changes.
    */
   foreignHandoff: ForeignHandoff | null;
-  /** Open Settings on one of its sections (the update notice opens Updates). */
+  /** Open Settings on one of its sections (the update alert opens Updates). */
   openSettings: (tab: SettingsTab) => void;
   /** The section Settings was last asked to show; `token` changes with each ask. */
   settingsRequest: { token: number; tab: SettingsTab } | null;

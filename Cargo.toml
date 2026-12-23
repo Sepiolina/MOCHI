@@ -15,13 +15,16 @@ members = [
     # The Explorer context-menu handler (classic IContextMenu COM DLL, Windows
     # only; empty elsewhere). The second place with unsafe code besides mochi-sys.
     "crates/mochi-shellext",
+    # The Windows drag source for files still being extracted (empty
+    # elsewhere). The third place with unsafe code, all of it in src/drag.rs.
+    "crates/mochi-dragsource",
     # Phase D0 (plan §7, decision O1): the Tauri v2 desktop app. Building it
     # on Linux needs webkit2gtk 4.1 (apps/mochi-desktop/README.md).
     "apps/mochi-desktop/src-tauri",
 ]
 
 [workspace.package]
-version = "0.9.30"
+version = "0.9.31"
 edition = "2021"
 rust-version = "1.93"
 license = "MIT"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import { Panel } from "../a11y/Panel";
@@ -7,10 +7,8 @@ import { errorText } from "../browser/format";
 import { formatNumber, t } from "../i18n";
 import { extractFolderDialog } from "../ipc/dialogs";
 import { browseExtractFolder, extractWizardSetup, previewExtractTo, setOpenFolderWhenDone } from "../ipc/start";
-import type { ExtractToPreview, PreviewArchive } from "../ipc/start";
-
-/** How long typing pauses before the folder is looked at again. */
-const PREVIEW_DELAY_MS = 180;
+import type { PreviewArchive } from "../ipc/start";
+import { previewText, useFolderPreview } from "./folderPreview";
 
 /**
  * WinRAR's "Extract to..." window: an editable destination folder with
@@ -97,31 +95,12 @@ export function ExtractToDialog({
     () => kind === null || handle === null ? null : { folder, newFolder, archive: { kind, handle } },
     [folder, newFolder, kind, handle],
   );
-  const [validated, setValidated] = useState<{
-    destination: NonNullable<typeof destination>;
-    preview: ExtractToPreview;
-  } | null>(null);
-  const preview = validated && validated.destination === destination ? validated.preview : null;
+  const look = useCallback(
+    (d: NonNullable<typeof destination>) => previewExtractTo(d.folder, d.newFolder, d.archive),
+    [],
+  );
+  const preview = useFolderPreview(ready ? destination : null, look);
   const canExtract = !working && preview?.state === "ready";
-
-  useEffect(() => {
-    if (!ready || destination === null) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      previewExtractTo(destination.folder, destination.newFolder, destination.archive).then(
-        (p) => {
-          if (live) setValidated({ destination, preview: p });
-        },
-        (e: unknown) => {
-          if (live) setValidated({ destination, preview: { state: "invalid", reason: errorText(t("extract.toFailed"), e) } });
-        },
-      );
-    }, PREVIEW_DELAY_MS);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [ready, destination]);
 
   const toggleOpenFolder = (open: boolean) => {
     setOpenFolder(open);
@@ -260,23 +239,4 @@ export function ExtractToDialog({
       </form>
     </Panel>
   );
-}
-
-/** The last part of a folder path as shown (either separator). */
-function lastPart(path: string): string {
-  const parts = path.split(/[\\/]/).filter((p) => p !== "");
-  return parts.at(-1) ?? path;
-}
-
-/**
- * The line under the folder field: what extraction will do with the folder typed. The field already
- * shows the path, so the line names only the folder that matters; the whole path is its tooltip.
- */
-function previewText(p: ExtractToPreview | null, newFolder: boolean): string {
-  if (p === null) return "";
-  if (p.state === "invalid") return p.reason;
-  const name = lastPart(p.target);
-  if (p.taken !== null) return t("extract.toPreviewTaken", { name: p.taken, target: name });
-  if (p.creates) return newFolder ? t("extract.toPreviewCreateWith", { target: name }) : t("extract.toPreviewCreate");
-  return newFolder ? t("extract.toPreviewNew", { target: name }) : t("extract.toPreviewInto");
 }

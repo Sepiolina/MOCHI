@@ -27,6 +27,7 @@ export const toolbar = {
   "avail.noArchive": "请先打开压缩文件",
   "avail.locked": "请先输入压缩文件的口令",
   "avail.noSelection": "请先选择一个项目",
+  "avail.notOneFile": "请先选择一个文件",
   "avail.emptyList": "这里没有可选择的项目",
   "avail.busy": "请等待当前任务完成",
   "avail.notEncrypted": "只有加密的 MOCHI 压缩文件才有口令",

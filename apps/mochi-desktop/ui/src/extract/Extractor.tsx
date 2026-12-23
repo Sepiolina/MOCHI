@@ -41,10 +41,9 @@ export interface ExtractorProps {
   /**
    * The shell asked to extract this archive (D6): when `token` changes, show
    * the plan for the whole snapshot into the folder Rust already chose. Nothing
-   * is written until the user confirms it. With `dialog` ("Extract Files..."), open the
-   * "Extract to..." window for everything instead.
+   * is written until the user confirms it.
    */
-  autoPlan?: { token: number; handle: number; defaultFolder?: boolean; dialog?: boolean } | null;
+  autoPlan?: { token: number; handle: number; defaultFolder?: boolean } | null;
   /**
    * The list's menu asked for Extract to...: when this changes, open the
    * window (the selection, or everything when nothing is selected).
@@ -170,10 +169,6 @@ export function Extractor({
     if (autoPlan === null || autoPlan.token === plannedTokenRef.current) return;
     if (handle !== autoPlan.handle || seq === null) return;
     plannedTokenRef.current = autoPlan.token;
-    if (autoPlan.dialog === true) {
-      if (!busy) queueMicrotask(() => setWizard({ kind: "all" }));
-      return;
-    }
     const made = autoPlan.defaultFolder === true;
     (made ? planExtractDefault(handle, seq, []) : planExtract(handle, seq, [], false)).then(
       (p) => {
@@ -187,7 +182,7 @@ export function Extractor({
         setError(errorText(t("extract.folderFailed"), e));
       },
     );
-  }, [autoPlan, handle, seq, busy]);
+  }, [autoPlan, handle, seq]);
 
   // The list's menu: Extract to... (the selection, or everything).
   const seenRequestRef = useRef(toRequest);

@@ -8,7 +8,8 @@
 //!   over several chunks, replacement, rename, deletion, and the hostile name
 //!   `<img src=x onerror=alert(1)>`), then a fourth commit of names that are
 //!   markup, script, URL, control, and bidi text (spec §23.3 #9).
-//! * `large.mochi`: 100,000 empty files in `many/` plus `readme.txt` (plan
+//! * `large.mochi`: 100,000 empty files in `many/` plus `readme.txt` and
+//!   `icon.png` (the app's own icon, for the image preview) (plan
 //!   D1 exit: browsing without loading the whole namespace into the webview).
 //! * `damaged.mochi` (plan D4): the scripted three-commit history with one
 //!   byte flipped in the first chunk of `big` (in commit 2 only). Its head
@@ -102,6 +103,11 @@ fn large(path: &Path) {
     tx.put_file(
         p("readme.txt"),
         b"100,000 empty files in many/".to_vec(),
+        attrs(),
+    );
+    tx.put_file(
+        p("icon.png"),
+        include_bytes!("../../../apps/mochi-desktop/src-tauri/icons/32x32.png").to_vec(),
         attrs(),
     );
     tx.put_dir(p("many"), attrs());

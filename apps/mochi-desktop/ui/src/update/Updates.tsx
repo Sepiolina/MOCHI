@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
 
 import { formatSize } from "../browser/format";
 import { cancelJob, isIpcError, startJob } from "../ipc/jobs";
@@ -6,8 +8,7 @@ import type { JobEvent } from "../ipc/jobs";
 import { checkForUpdate, getUpdateSettings, setUpdateSettings } from "../ipc/update";
 import type { UpdateOffer, UpdateSettingsView } from "../ipc/update";
 import { t } from "../i18n";
-import { CloseIcon } from "../icons";
-import { ToolSlot, useShell } from "../shell/Shell";
+import { useShell } from "../shell/Shell";
 import type { UpdateFailureKind } from "../ipc/update";
 import { SettingGroup, SettingRow } from "../settings/Row";
 
@@ -29,6 +30,101 @@ export function failureText(kind: UpdateFailureKind, detail: string): string {
   }
 }
 
+/** localStorage key of the last version the start-up alert announced. */
+export const ALERTED_KEY = "mochi.updateAlerted";
+
+/**
+ * Whether `version` may be announced: true the first time only, when it is
+ * recorded. Storage that cannot be read or written announces it (better twice
+ * than never).
+ */
+export function claimAlert(version: string): boolean {
+  try {
+    if (window.localStorage.getItem(ALERTED_KEY) === version) return false;
+    window.localStorage.setItem(ALERTED_KEY, version);
+  } catch {
+    // Announce it anyway.
+  }
+  return true;
+}
+
+/**
+ * The start-up alert: a modal over the window (portalled out of the hidden
+ * Settings pane), focus on "View update", Tab kept between its two buttons,
+ * Escape for "Not now".
+ */
+function UpdateAlert({
+  offer,
+  inWindow,
+  onView,
+  onLater,
+}: {
+  offer: UpdateOffer;
+  inWindow: boolean;
+  onView: () => void;
+  onLater: () => void;
+}) {
+  const headingId = useId();
+  const textId = useId();
+  const viewRef = useRef<HTMLButtonElement>(null);
+  const laterRef = useRef(onLater);
+  useEffect(() => {
+    laterRef.current = onLater;
+  });
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    viewRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        laterRef.current();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      if (opener !== null && opener !== document.body && opener.isConnected) opener.focus();
+    };
+  }, []);
+  // Modal: Tab and Shift+Tab go round the alert's own buttons.
+  const trap = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab") return;
+    const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>("button"));
+    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const next = buttons[(i + (e.shiftKey ? buttons.length - 1 : 1)) % buttons.length];
+    if (next === undefined) return;
+    e.preventDefault();
+    next.focus();
+  };
+  const alert = (
+    <div className="dialog-layer" data-testid="update-alert-layer">
+      <div
+        onKeyDown={trap}
+        className="panel dialog update-alert"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        aria-describedby={textId}
+        data-testid="update-alert"
+      >
+        <div className="dialog-head">
+          <h3 id={headingId}>{t("update.alertHeading", { version: offer.version })}</h3>
+        </div>
+        <p id={textId}>{t("update.alertText", { current: offer.current_version })}</p>
+        <div className="actions">
+          <button type="button" className="primary" ref={viewRef} data-testid="update-alert-view" onClick={onView}>
+            {t("update.noticeView")}
+          </button>
+          <button type="button" data-testid="update-alert-later" onClick={onLater}>
+            {t("update.later")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+  return inWindow ? createPortal(alert, document.body) : alert;
+}
+
 type View =
   | { state: "idle" }
   | { state: "checking" }
@@ -46,10 +142,12 @@ type View =
  * and nothing is downloaded or installed until the user confirms the version
  * shown. Release notes are remote text: rendered as a text node, never HTML.
  *
- * When the start-up check finds a newer version, a notice says so in the
- * window's status bar (Settings is closed then, so the offer would otherwise go
- * unseen); "View update" opens Settings on Updates, where the offer waits for
- * the user's confirmation as before. The notice itself downloads nothing.
+ * When the start-up check finds a newer version, a small alert over the window
+ * says so (Settings is closed then, so the offer would otherwise go unseen),
+ * once for each version (owner request 2026-12-23): the version is remembered
+ * in this computer's window storage when the alert is shown. "View update"
+ * opens Settings on Updates, where the offer waits for the user's confirmation
+ * as before; "Not now" closes it. The alert itself downloads nothing.
  */
 export function Updates() {
   const [settings, setSettings] = useState<UpdateSettingsView | null>(null);
@@ -78,7 +176,9 @@ export function Updates() {
           break;
         case "available":
           setView({ state: "available", offer: result.offer });
-          setNotice(automatic);
+          // The start-up check announces each version once, ever; the explicit
+          // button shows the offer here and needs no alert.
+          setNotice(automatic && claimAlert(result.offer.version));
           break;
         case "failed":
           setView({ state: "failed", text: failureText(result.kind, result.detail) });
@@ -172,26 +272,7 @@ export function Updates() {
   return (
     <div role="group" aria-label={t("update.heading")} data-testid="updates">
       {notice && view.state === "available" && (
-        <ToolSlot name="status" owner="any">
-          <div className="update-notice" data-testid="update-notice">
-            <span role="status" className="update-notice-text">
-              {t("update.notice", { version: view.offer.version })}
-            </span>
-            <button type="button" className="update-notice-view" data-testid="update-notice-view" onClick={viewUpdate}>
-              {t("update.noticeView")}
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              data-testid="update-notice-dismiss"
-              aria-label={t("update.noticeDismiss")}
-              title={t("update.noticeDismiss")}
-              onClick={() => setNotice(false)}
-            >
-              <CloseIcon />
-            </button>
-          </div>
-        </ToolSlot>
+        <UpdateAlert offer={view.offer} inWindow={shell !== null} onView={viewUpdate} onLater={() => setNotice(false)} />
       )}
       <SettingGroup>
         <SettingRow

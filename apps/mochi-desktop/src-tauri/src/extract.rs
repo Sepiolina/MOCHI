@@ -43,7 +43,6 @@ use mochi_core::restore::{
     preflight_selected, restore_selected, ExceptionKind, OnExisting, Preflight, RestoreOptions,
     RestoreReport,
 };
-use mochi_core::storage::os::OsRestoreDir;
 use mochi_core::storage::{AttributeKind, CaseBehavior, DirectoryDurability};
 use mochi_core::{ErrorCode, MochiError, Result};
 
@@ -52,6 +51,7 @@ use crate::ipc::{
     AttributeNote, ConflictChoice, ConflictView, ConflictWhy, ExtractPlan, ExtractReport,
     JobRequest, NameText, NotExtractedView, PathKey,
 };
+use crate::smart::{Layout, Root};
 use crate::write::JobDone;
 
 /// Most entries one extract may name.
@@ -86,6 +86,10 @@ pub struct Destination {
     /// the chosen one itself: the parent a new folder was made in. `set`
     /// clears it (an explicit choice is remembered as chosen).
     record_under: Mutex<Option<PathBuf>>,
+    /// The archive's name that the chosen folder was made for, when it is a new folder
+    /// named after the archive: an archive that holds only a folder of that name is
+    /// extracted without making it twice (`smart.rs`). `set` clears it.
+    named_for: Mutex<Option<String>>,
     /// The folders extracted into lately ("Extract to..." offers them).
     /// Shared by every window (`WindowStates::history`).
     pub history: Arc<crate::folders::FolderHistory>,
@@ -107,6 +111,29 @@ impl Destination {
     pub fn set(&self, folder: PathBuf) {
         *lock(&self.chosen) = Some(folder);
         *lock(&self.record_under) = None;
+        *lock(&self.named_for) = None;
+    }
+
+    /// The chosen folder is a new one, made for this extraction and named after the
+    /// archive, whose name without its extension is `stem`.
+    pub fn named_for(&self, stem: String) {
+        *lock(&self.named_for) = Some(stem);
+    }
+
+    /// The chosen folder `folder` as the restore engine's root. `layout` (the archive's
+    /// top level) is asked for only when it matters.
+    pub fn open_root(
+        &self,
+        folder: &Path,
+        layout: impl FnOnce() -> Result<Layout>,
+    ) -> Result<Root> {
+        let stem = lock(&self.named_for).clone();
+        if let Some(stem) = stem {
+            if let Some(name) = layout()?.doubled_by(&stem) {
+                return Ok(Root::in_place_of(folder, name)?);
+            }
+        }
+        Ok(Root::plain(folder)?)
     }
 
     /// Remember `parent` rather than the chosen folder when this extraction
@@ -231,6 +258,14 @@ impl Destination {
         *lock(&self.made) = vec![folder.clone()];
         Ok(folder)
     }
+
+    /// [`Destination::named_for`] the file name of `archive`.
+    pub fn named_for_archive(&self, archive: &Path) {
+        let stem = archive.file_name().and_then(|n| n.to_str());
+        if let Some(stem) = stem.and_then(folder_stem) {
+            self.named_for(stem);
+        }
+    }
 }
 
 /// The name the next new folder for `stem` in `parent` would get: `stem`, else
@@ -320,9 +355,11 @@ pub fn plan_in_new_folder(
     seq: u32,
     keys: &[PathKey],
 ) -> Result<ExtractPlan> {
-    let folder = destination.make_new_in(parent, &archives.path(handle)?)?;
+    let archive = archives.path(handle)?;
+    let folder = destination.make_new_in(parent, &archive)?;
     match plan(archives, destination, Some(folder), handle, seq, keys) {
         Ok(p) => {
+            destination.named_for_archive(&archive);
             destination.record_under(parent.to_path_buf());
             Ok(p)
         }
@@ -345,7 +382,8 @@ pub fn plan_default(
     keys: &[PathKey],
 ) -> Result<ExtractPlan> {
     destination.discard_made();
-    let folder = default_folder(&archives.path(handle)?)?;
+    let archive = archives.path(handle)?;
+    let folder = default_folder(&archive)?;
     std::fs::create_dir(&folder).map_err(|e| {
         MochiError::new(
             ErrorCode::IoError,
@@ -359,6 +397,7 @@ pub fn plan_default(
             if let Some(parent) = parent {
                 destination.record_under(parent);
             }
+            destination.named_for_archive(&archive);
             Ok(p)
         }
         Err(e) => {
@@ -468,7 +507,10 @@ pub fn plan(
     };
     let wanted = selection(keys)?;
     let (_src, head, _opts) = archives.open_for_read(handle, u64::from(seq))?;
-    let mut root = OsRestoreDir::open(&folder)?;
+    let mut root = match &picked {
+        Some(p) => Root::plain(p)?,
+        None => destination.open_root(&folder, || Layout::of_snapshot(&head))?,
+    };
     // Looked at as "Replace" would: which folders exist and would be added to,
     // which files exist (what each choice keeps or replaces), and what cannot
     // be extracted here whatever is chosen. Nothing is written.
@@ -581,7 +623,9 @@ fn run_job(
         .get()
         .ok_or_else(|| invalid("choose the folder to extract into first"))?;
     let (src, head, opts) = archives.open_for_read(*handle, u64::from(*seq))?;
-    let root = OsRestoreDir::open(&folder)?.with_set_aside(crate::trashbin::set_aside());
+    let root = destination
+        .open_root(&folder, || Layout::of_snapshot(&head))?
+        .with_set_aside(crate::trashbin::set_aside());
     let options = RestoreOptions {
         restore_setid: false,
         refuse_on_preflight_exceptions: *on_conflict == ConflictChoice::Stop,

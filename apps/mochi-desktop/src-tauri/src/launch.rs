@@ -41,9 +41,9 @@
 //!   "extract verbs are for `.mochi`"). "Extract Here" (`--extract-here`) and
 //!   `--extract-to-folder` run in the compact window for a foreign archive as
 //!   for a `.mochi` one; a name in the way hands the archive to the main
-//!   window's plan. "Extract Files..." (`--extract-to`) opens the archive in an
-//!   archive window with its "Extract to..." window open; nothing is written
-//!   until the user presses Extract there.
+//!   window's plan. "Extract Files..." (`--extract-to`) asks where and how in
+//!   the compact window too (a form; owner request 2026-12-23, until then it
+//!   opened an archive window); nothing is written until Extract there.
 //!
 //! # Command line
 //!
@@ -51,7 +51,7 @@
 //! mochi-desktop [VERB] [--] PATH...
 //!   (no verb)               open PATH read-only (what a file manager passes)
 //!   --open                  the same, explicitly ("Open with MOCHI")
-//!   --extract-to            open PATH and ask where to extract it
+//!   --extract-to            quick: the Extract form for PATH (folder, options)
 //!   --extract-here          quick: extract each PATH into its archive's folder
 //!   --extract-to-folder     quick: extract each PATH into a new folder named for it
 //!   --add                   quick: the Add form for PATH... (name, format, OK)
@@ -99,7 +99,7 @@ pub const ADD_BATCH_WINDOW: Duration = Duration::from_millis(500);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
     Open,
-    /// "Extract Files...": open the archive with "Extract to..." showing.
+    /// "Extract Files...": the compact window's form, for where and how.
     ExtractTo,
     ExtractHere,
     ExtractToFolder,
@@ -116,7 +116,7 @@ impl Verb {
     pub fn is_quick(self) -> bool {
         matches!(
             self,
-            Verb::ExtractHere | Verb::ExtractToFolder | Verb::Add | Verb::AddNow
+            Verb::ExtractHere | Verb::ExtractTo | Verb::ExtractToFolder | Verb::Add | Verb::AddNow
         )
     }
 }
@@ -303,16 +303,10 @@ pub enum LaunchEvent {
         path: NameText,
         kind: EntryKindView,
     },
-    /// The shell asked to extract the archive this window was just told about:
-    /// `handle` (a foreign archive's with `foreign`), or, with `None`, the one
-    /// waiting here for its passphrase or password, once it opens. With
-    /// `choose`, show "Extract to..." for everything; without, the plan for the
-    /// folder Rust already chose. Nothing is written until the user confirms.
-    Extract {
-        handle: Option<u32>,
-        foreign: bool,
-        choose: bool,
-    },
+    /// Show the extract plan of the foreign archive `handle`, which this window
+    /// was just told about, for the folder Rust already chose. Nothing is
+    /// written until the user confirms.
+    ExtractForeign { handle: u32 },
     /// MOCHI Find was asked for (`--find`). Rust holds the folders (`folders`
     /// of them, possibly none) of this window; the window opens the Find tool and, when there
     /// are folders, starts the scan. No path crosses.
@@ -630,14 +624,7 @@ impl MainPort for Inner {
         self.windows.state(&window).destination.set(folder);
         self.windows_titled(&window);
         self.emit(&window, LaunchEvent::ForeignOpened { archive });
-        self.emit(
-            &window,
-            LaunchEvent::Extract {
-                handle: Some(handle),
-                foreign: true,
-                choose: false,
-            },
-        );
+        self.emit(&window, LaunchEvent::ExtractForeign { handle });
     }
 }
 
@@ -989,16 +976,11 @@ impl Inner {
                     self.run_open(concurrent, move |inner| inner.open(&path));
                 }
             }
-            Verb::ExtractTo => {
-                if let Some(path) = launch.paths.first().cloned() {
-                    self.run_open(concurrent, move |inner| inner.open_to_extract(&path));
-                }
-            }
-            Verb::ExtractHere | Verb::ExtractToFolder => {
-                let action = if launch.verb == Verb::ExtractHere {
-                    QuickAction::ExtractHere
-                } else {
-                    QuickAction::ExtractToFolder
+            Verb::ExtractHere | Verb::ExtractTo | Verb::ExtractToFolder => {
+                let action = match launch.verb {
+                    Verb::ExtractHere => QuickAction::ExtractHere,
+                    Verb::ExtractTo => QuickAction::ExtractTo,
+                    _ => QuickAction::ExtractToFolder,
                 };
                 // A selection of several archives: a job, and a window, each.
                 for path in launch.paths {
@@ -1081,58 +1063,6 @@ impl Inner {
                 e.code, e.message
             )),
         }
-    }
-
-    /// `--extract-to`: open the archive where it belongs, like `open`, and tell
-    /// that window to ask where to extract it. An encrypted one asks for its
-    /// passphrase or password there first.
-    fn open_to_extract(&self, path: &Path) {
-        let shown = path.display();
-        match std::fs::metadata(path) {
-            Ok(m) if m.is_file() => {}
-            Ok(_) => return self.problem(format!("{shown} is not a file.")),
-            Err(e) => return self.problem(format!("{shown} cannot be read: {e}.")),
-        }
-        let mut landing = match self.open_routed(None, path) {
-            Ok(landing) => landing,
-            Err(e) if e.code == SAID => return,
-            Err(e) => {
-                return self.problem(format!(
-                    "{shown} could not be opened ({}): {}",
-                    e.code, e.message
-                ))
-            }
-        };
-        let foreign = self.windows.foreign();
-        // Its names show, but its files are encrypted: ask before the folder.
-        if let Some(OpenOutcome::Foreign { archive }) = &landing.outcome {
-            if foreign.needs_password(archive.handle) {
-                let file_name = archive.file_name.clone();
-                foreign.ask_again(archive.handle);
-                landing.outcome = Some(OpenOutcome::ForeignPassword {
-                    wrong: false,
-                    file_name,
-                });
-            }
-        }
-        let is_foreign = crate::route::route(path) == crate::route::Route::Foreign;
-        let handle = match &landing.outcome {
-            Some(OpenOutcome::Opened { archive }) => Some(archive.handle),
-            Some(OpenOutcome::Foreign { archive }) => Some(archive.handle),
-            // Only brought forward: the window has it open, or is asking.
-            None if is_foreign => foreign.handle_of_file(&landing.window, path),
-            _ => None,
-        };
-        let window = landing.window.clone();
-        self.deliver(landing, false);
-        self.emit(
-            &window,
-            LaunchEvent::Extract {
-                handle,
-                foreign: is_foreign,
-                choose: true,
-            },
-        );
     }
 }
 
@@ -1734,7 +1664,7 @@ mod tests {
         l.inner.quick.watch(compact.clone());
         let dir = tempfile::tempdir().unwrap();
         let zip = dir.path().join("photos.zip");
-        std::fs::copy(fx("basic_infozip.zip"), &zip).unwrap();
+        std::fs::copy(fx("zip64_forced.zip"), &zip).unwrap();
         let run = || {
             l.handle_now(Ok(Launch {
                 verb: Verb::ExtractHere,
@@ -1750,15 +1680,12 @@ mod tests {
             Some(crate::quick::QuickEvent::Fallback { conflicts, .. }) if *conflicts > 0
         ));
         let events = main.events();
-        let [LaunchEvent::ForeignOpened { archive }, LaunchEvent::Extract {
-            handle,
-            foreign: true,
-            choose: false,
-        }] = events.as_slice()
+        let [LaunchEvent::ForeignOpened { archive }, LaunchEvent::ExtractForeign { handle }] =
+            events.as_slice()
         else {
             panic!("{events:?}")
         };
-        assert_eq!(*handle, Some(archive.handle));
+        assert_eq!(*handle, archive.handle);
         assert_eq!(
             foreign.owner_of(archive.handle).as_deref(),
             Some(MAIN_LABEL)
@@ -1770,65 +1697,38 @@ mod tests {
     }
 
     #[test]
-    fn extract_files_opens_the_archive_and_asks_where_to() {
+    fn extract_files_asks_in_a_compact_window_and_leaves_the_archive_windows_alone() {
         let dir = tempfile::tempdir().unwrap();
         let mochi = write_archive(dir.path(), "photos.mochi");
-        let (l, foreign, dest) = launches_full();
-        with_host(&l);
-        let main = Sink::live();
-        l.watch(MAIN_LABEL, main.clone());
-        let run = |p: &Path| {
-            l.handle_now(Ok(Launch {
+        let zip = dir.path().join("basic.zip");
+        std::fs::copy(fx("basic_infozip.zip"), &zip).unwrap();
+        for path in [mochi, zip] {
+            let (l, foreign, dest) = launches_full();
+            let main = Sink::live();
+            l.watch(MAIN_LABEL, main.clone());
+            let compact = QSink::live();
+            l.inner.quick.watch(compact.clone());
+            let l = Arc::new(l);
+            let worker = Arc::clone(&l);
+            let launch = Launch {
                 verb: Verb::ExtractTo,
-                paths: vec![p.to_path_buf()],
-            }));
-        };
-        run(&mochi);
-        let events = main.events();
-        let [LaunchEvent::Opened {
-            archive,
-            extract: false,
-        }, LaunchEvent::Extract {
-            handle,
-            foreign: false,
-            choose: true,
-        }] = events.as_slice()
-        else {
-            panic!("{events:?}")
-        };
-        assert_eq!(*handle, Some(archive.handle));
-        // A ZIP, in a window of its own, twice: the second time its window is
-        // only brought forward and asked again.
-        let zip = fx("basic_infozip.zip");
-        run(&zip);
-        run(&zip);
-        let events = heard(&l, "win-1");
-        let [LaunchEvent::ForeignOpened { archive }, first, second] = events.as_slice() else {
-            panic!("{events:?}")
-        };
-        let ask = LaunchEvent::Extract {
-            handle: Some(archive.handle),
-            foreign: true,
-            choose: true,
-        };
-        assert_eq!((first, second), (&ask, &ask));
-        // Names readable, files encrypted: the password comes first.
-        run(&fx("7z/enc_data.7z"));
-        assert_eq!(
-            heard(&l, "win-2"),
-            vec![
-                LaunchEvent::ForeignPassword { wrong: false },
-                LaunchEvent::Extract {
-                    handle: None,
-                    foreign: true,
-                    choose: true,
-                }
-            ]
-        );
-        assert!(foreign.pending_for("win-2").is_some());
-        // Nothing was written and no folder chosen.
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
-        assert!(dest.get().is_none());
+                paths: vec![path],
+            };
+            let ran = std::thread::spawn(move || worker.handle_now(Ok(launch)));
+            let prompt = wait_quick(&compact, |e| {
+                matches!(e, crate::quick::QuickEvent::ExtractPrompt { .. })
+            });
+            let crate::quick::QuickEvent::ExtractPrompt { folder, .. } = prompt else {
+                panic!("{prompt:?}")
+            };
+            assert_eq!(Path::new(&folder), dir.path(), "the archive's own folder");
+            l.inner.quick.close_all();
+            ran.join().unwrap();
+            assert!(main.events().is_empty(), "{:?}", main.events());
+            assert_eq!(foreign.open_count(), 0);
+            assert!(dest.get().is_none());
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 
     #[test]

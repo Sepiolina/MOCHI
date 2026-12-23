@@ -31,6 +31,8 @@ export interface SelectionContext {
   selected: number;
   /** Entries in the list on screen. */
   total: number;
+  /** The selection is exactly one file (a preview shows one). */
+  oneFile?: boolean;
 }
 
 export type ActionId =
@@ -40,6 +42,7 @@ export type ActionId =
   | "extract"
   | "extractTo"
   | "test"
+  | "preview"
   | "copyNames"
   | "selectAll"
   | "info"
@@ -53,6 +56,7 @@ export type Reason =
   | "readOnly"
   | "oldVersion"
   | "noSelection"
+  | "notOneFile"
   | "emptyList"
   | "busy"
   | "notEncrypted";
@@ -81,6 +85,7 @@ function first(...reasons: (Reason | null)[]): Availability {
  * - A foreign archive is read-only: Add and Remove are off (`readOnly`). So is
  *   an older version of a MOCHI archive (`oldVersion`).
  * - Actions on the selection (Extract selected, Remove, Copy names) need one.
+ * - Preview needs exactly one file selected; it only reads, so a running job does not stop it.
  * - Starting a job is off while one runs (`busy`); the components that own a
  *   job pass it, the rest of the window does not know about their jobs.
  * - Repair is not listed: it chooses its own archive and works with none open.
@@ -101,6 +106,7 @@ export function availableActions(archive: ArchiveContext, selection: SelectionCo
     extract: first(closed, busy),
     extractTo: first(closed, busy),
     test: first(closed, busy),
+    preview: first(closed, none, selection.oneFile === true ? null : "notOneFile"),
     copyNames: first(closed, none),
     selectAll: first(closed, selection.total > 0 ? null : "emptyList"),
     info: first(closed),
@@ -126,6 +132,8 @@ export function reasonText(reason: Reason): string {
       return t("write.onlyLatest");
     case "noSelection":
       return t("avail.noSelection");
+    case "notOneFile":
+      return t("avail.notOneFile");
     case "emptyList":
       return t("avail.emptyList");
     case "busy":

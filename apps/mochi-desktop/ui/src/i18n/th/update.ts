@@ -45,7 +45,7 @@ export const update = {
   "update.failOther": "การตรวจหาการอัปเดตไม่เสร็จ ({detail})",
   "update.couldNotStart": "เริ่มไม่ได้",
   "update.unknownError": "ข้อผิดพลาดที่ไม่ทราบสาเหตุ",
-  "update.notice": "MOCHI {version} พร้อมให้ใช้งานแล้ว",
+  "update.alertHeading": "MOCHI {version} พร้อมให้ใช้งานแล้ว",
+  "update.alertText": "คุณกำลังใช้เวอร์ชัน {current} จะไม่มีการดาวน์โหลดอะไรจนกว่าคุณจะเลือกติดตั้ง",
   "update.noticeView": "ดูการอัปเดต",
-  "update.noticeDismiss": "ซ่อนข้อความนี้",
 } satisfies Catalogue<typeof enUpdate>;

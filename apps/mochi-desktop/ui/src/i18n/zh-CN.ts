@@ -12,6 +12,7 @@ import { find } from "./zh-CN/find";
 import { foreign } from "./zh-CN/foreign";
 import { help } from "./zh-CN/help";
 import { info } from "./zh-CN/info";
+import { preview } from "./zh-CN/preview";
 import { quick } from "./zh-CN/quick";
 import { result } from "./zh-CN/result";
 import { scan } from "./zh-CN/scan";
@@ -34,6 +35,7 @@ export const zhCN = {
   ...foreign,
   ...help,
   ...info,
+  ...preview,
   ...quick,
   ...result,
   ...scan,

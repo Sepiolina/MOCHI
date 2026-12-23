@@ -3,4 +3,4 @@
 /**
  * What a quick job does.
  */
-export type QuickAction = "extract_here" | "extract_to_folder" | "add";
+export type QuickAction = "extract_here" | "extract_to" | "extract_to_folder" | "add";

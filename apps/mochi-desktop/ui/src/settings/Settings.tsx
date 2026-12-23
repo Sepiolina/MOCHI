@@ -11,6 +11,7 @@ import { Language } from "./Language";
 import { Motion } from "./Motion";
 import { SettingGroup } from "./Row";
 import { Speed } from "./Speed";
+import { Theme } from "./Theme";
 
 export type SettingsTab = "general" | "extraction" | "performance" | "updates" | "privacy";
 
@@ -35,7 +36,7 @@ export function Settings() {
   const baseId = useId();
   const tabsRef = useRef<Partial<Record<SettingsTab, HTMLButtonElement | null>>>({});
 
-  // The window asked for one section (the update notice's "View update").
+  // The window asked for one section (the update alert's "View update").
   const request = useShell()?.settingsRequest ?? null;
   const seenRequestRef = useRef(request?.token ?? 0);
   useEffect(() => {
@@ -71,6 +72,7 @@ export function Settings() {
           <>
             <Language />
             <SettingGroup>
+              <Theme />
               <Motion />
             </SettingGroup>
           </>

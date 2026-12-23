@@ -49,6 +49,10 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace --locked
+      # Moves the runner's mouse, so it is not part of the run above.
+      - name: Drag onto a real Explorer window (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test --locked -p mochi-dragsource --test explorer -- --ignored --nocapture
       # Spec B.2.17 items 2 and 7: the writer lock on Windows is a one-byte
       # LockFileEx at offset 2^62 of the archive. Whether a filesystem accepts
       # a byte-range lock that far past the end of a file is a property of the

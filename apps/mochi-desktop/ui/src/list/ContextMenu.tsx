@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 
 import { t } from "../i18n";
-import { CopyIcon, ExtractToIcon, PlusIcon, SelectAllIcon, TrashIcon } from "../icons";
+import { CopyIcon, EyeIcon, ExtractToIcon, PlusIcon, SelectAllIcon, TrashIcon } from "../icons";
 import type { Shortcut } from "../shell/Shell";
 import { reasonText } from "../shell/availability";
 import type { ActionId, AvailableActions } from "../shell/availability";
@@ -302,6 +302,7 @@ export interface ListActions {
   available: AvailableActions;
   selectAll: () => void;
   copyNames: () => void;
+  preview: () => void;
   extractTo: () => void;
   add: () => void;
   remove: () => void;
@@ -343,6 +344,7 @@ export function listMenuItems(a: ListActions): MenuItem[] {
       quick: true,
       shortcut: { shown: "Delete", aria: "Delete" },
     }),
+    item("preview", t("menu.preview"), "preview", a.preview, { icon: <EyeIcon /> }),
     item("extract-to", t("menu.extractTo"), "extractTo", a.extractTo, { icon: <ExtractToIcon /> }),
     item("add", t("menu.add"), "add", a.add, { icon: <PlusIcon /> }),
     item("select-all", t("menu.selectAll"), "selectAll", a.selectAll, {

@@ -214,6 +214,6 @@ function shortReason(why: ConflictWhy, full: string): string {
 }
 
 /** The Bin is called the Recycle Bin on Windows and the Trash on Ubuntu. */
-function onWindows(): boolean {
+export function onWindows(): boolean {
   return typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 }

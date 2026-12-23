@@ -568,34 +568,40 @@ function Main {
     if ($r.Added.Count -or $r.Removed.Count) { Fail "the folder changed: added $($r.Added -join '; ') removed $($r.Removed -join '; ')" }
     "window up; nothing written; $($r.Seen)"
   }
-  Check 'B-VERB-EXTRACT-HERE' 'Menu entry "Extract here": extracts at once into the archive folder, replaces nothing' {
+  Check 'B-VERB-EXTRACT-HERE' 'Menu entry "Extract here": extracts at once next to the archive, loose files into a new folder, replaces nothing' {
     $r = Invoke-MenuEntry $archive $mochiClass '20ExtractHere' 'Extracted'
     if ($r.Removed.Count) { Fail "something was removed or changed: $($r.Removed -join '; ')" }
     $files = @($r.Added | Where-Object { $_ -notmatch '\|d$' })
     if ($files.Count -eq 0) { Fail 'no file was extracted into the archive folder' }
-    # Everything it wrote is in the folder next to the archive: the golden archive holds docs/a.txt.
-    if (-not (Test-Path (Join-Path (Split-Path $archive) 'docs\a.txt'))) { Fail 'docs\a.txt was not extracted' }
+    # The golden archive has several files and folders at its top level (docs/a.txt is one), so
+    # they are in a new folder named for the archive.
+    $own = Join-Path (Split-Path $archive) ([IO.Path]::GetFileNameWithoutExtension($archive))
+    if (-not (Test-Path (Join-Path $own 'docs\a.txt'))) { Fail "docs\a.txt was not extracted into $own" }
     "compact window; $($files.Count) file(s) written, none replaced; $($r.Seen)"
   }
-  Check 'B-VERB-EXTRACT-HERE-AGAIN' 'Menu entry "Extract here" again: names exist now, so nothing is written (the extract plan opens in the main window)' {
-    $a = Join-Path (Split-Path $archive) 'docs\a.txt'
+  Check 'B-VERB-EXTRACT-HERE-AGAIN' 'Menu entry "Extract here" again: another new folder; the first one is left alone' {
+    $stem = [IO.Path]::GetFileNameWithoutExtension($archive)
+    $a = Join-Path (Split-Path $archive) "$stem\docs\a.txt"
     Set-Content $a 'mine, not the archive'
-    $r = Invoke-MenuEntry $archive $mochiClass '20ExtractHere' 'Nothing was written'
-    if ($r.Added.Count -or $r.Removed.Count) { Fail "the folder changed: added $($r.Added -join '; ') removed $($r.Removed -join '; ')" }
+    $r = Invoke-MenuEntry $archive $mochiClass '20ExtractHere' 'Extracted'
+    if ($r.Removed.Count) { Fail "something was removed or changed: $($r.Removed -join '; ')" }
+    if (-not (Test-Path (Join-Path (Split-Path $archive) "$stem (2)\docs\a.txt"))) { Fail "docs\a.txt is not in a new folder '$stem (2)'" }
     if ((Get-Content $a -Raw).Trim() -ne 'mine, not the archive') { Fail 'an existing file was replaced' }
-    "nothing written, file untouched; $($r.Seen)"
+    "extracted into '$stem (2)', the file in '$stem' untouched; $($r.Seen)"
   }
   Check 'B-VERB-EXTRACT-TO-FOLDER' 'Menu entry "Extract to a new folder": a new folder named for the archive, never an existing one' {
     $stem = [IO.Path]::GetFileNameWithoutExtension($archive)
     $existing = Join-Path (Split-Path $archive) $stem
     New-Item -ItemType Directory -Force $existing | Out-Null
     Set-Content (Join-Path $existing 'keep.txt') 'mine'
+    $held = @(Get-ChildItem $existing -Force).Count
     $r = Invoke-MenuEntry $archive $mochiClass '30ExtractToFolder' 'Extracted'
     if ($r.Removed.Count) { Fail "something was removed or changed: $($r.Removed -join '; ')" }
-    if (@(Get-ChildItem $existing -Force).Count -ne 1) { Fail "the existing folder $existing was reused" }
-    $fresh = Join-Path (Split-Path $archive) "$stem (2)"
+    if (@(Get-ChildItem $existing -Force).Count -ne $held) { Fail "the existing folder $existing was reused" }
+    # "Extract here" above made the first two.
+    $fresh = Join-Path (Split-Path $archive) "$stem (3)"
     if (-not (Test-Path (Join-Path $fresh 'docs\a.txt'))) { Fail "docs\a.txt is not in the new folder $fresh" }
-    "extracted into '$stem (2)'; the existing folder was left alone; $($r.Seen)"
+    "extracted into '$stem (3)'; the existing folder was left alone; $($r.Seen)"
   }
   Check 'B-VERB-ADD-FILE' 'Menu entry "Add to archive" on one file: creates <name>.mochi next to it at once' {
     $r = Invoke-MenuEntry $plain '*' '40Add' 'Archive created'

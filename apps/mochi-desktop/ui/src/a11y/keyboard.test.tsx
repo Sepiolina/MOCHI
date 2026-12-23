@@ -72,6 +72,10 @@ function backend(opts: { encrypted?: boolean } = {}) {
         const offset = a.offset as number;
         return { total: pool.length, offset, entries: pool.slice(offset, offset + (a.limit as number)) };
       }
+      case "preview_entry":
+        return { kind: "text", text: "looked at", truncated: false, lossy: false };
+      case "cancel_preview":
+        return null;
       case "entry_details":
         return {
           key: a.key,
@@ -112,10 +116,17 @@ test("opening an archive, choosing a file, and closing it need no pointer", asyn
   stops[0]?.focus();
   await user.keyboard("{ArrowDown}");
   expect(focused()).toBe(entryButtons()[1]);
-  await user.keyboard("{Enter}");
+  await user.keyboard(" ");
   expect(await screen.findByTestId("details")).toBeInTheDocument();
   expect(focused()).toBe(entryButtons()[1]); // choosing keeps focus where the user is
   expect(entryButtons()[1]).toHaveAttribute("aria-pressed", "true");
+
+  // Enter looks at the file; Escape comes back to its row.
+  await user.keyboard("{Enter}");
+  expect(await screen.findByTestId("preview-text")).toHaveTextContent("looked at");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByTestId("preview")).toBeNull();
+  expect(focused()).toBe(entryButtons()[1]);
 
   screen.getByTestId("close-archive").focus();
   await user.keyboard("{Enter}");

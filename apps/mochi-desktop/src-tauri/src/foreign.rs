@@ -36,13 +36,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use mochi_core::catalog::path::ArchivePath;
-use mochi_core::job::JobContext;
+use mochi_core::job::{CancellationToken, JobContext};
 use mochi_core::restore::ExceptionKind;
 use mochi_core::restore_foreign::{
     plan_foreign, FileFailure, ForeignEntry, ForeignKind, ForeignRestoreOptions, ForeignRestorer,
     ForeignTree, RefusalReason, TreeRow,
 };
-use mochi_core::storage::os::OsRestoreDir;
 use mochi_core::storage::{AttributeKind, CaseBehavior, DirectoryDurability};
 use mochi_core::{ErrorCode, MochiError, Result};
 use mochi_foreign::{
@@ -59,6 +58,7 @@ use crate::ipc::{
     ForeignSearchResult, ForeignTestReport, IpcError, JobRequest, NameText, NotExtractedView,
     PathKey,
 };
+use crate::smart::{Layout, Root};
 use crate::write::JobDone;
 
 /// Foreign archives one process keeps open at once.
@@ -198,6 +198,15 @@ fn selection(keys: &[PathKey]) -> Result<Vec<ArchivePath>> {
         )));
     }
     keys.iter().map(|k| parse_key(k)).collect()
+}
+
+/// The listing row of the file at `path`; links, folders and special entries
+/// are refused.
+fn file_row<'s>(s: &'s Session, path: &ArchivePath) -> Result<&'s TreeRow> {
+    s.tree
+        .get(path)
+        .filter(|r| r.kind == ForeignKind::File && r.refused.is_none())
+        .ok_or_else(|| invalid("no such file in this archive"))
 }
 
 fn escaped(text: &str) -> NameText {
@@ -530,26 +539,59 @@ impl Foreign {
         probe.accepted || !(probe.failed || refused)
     }
 
-    /// The handle under which the window `owner` has `path` open.
-    pub fn handle_of_file(&self, owner: &str, path: &Path) -> Option<u32> {
-        let g = lock(&self.inner);
-        g.open
-            .iter()
-            .find(|(h, s)| {
-                g.owners.get(h).is_some_and(|o| o == owner)
-                    && crate::windows::same_file(&s.path, path)
-            })
-            .map(|(h, _)| *h)
+    /// The size the archive declares for the file at `path`, if it does;
+    /// `INVALID_ARGUMENT` for anything but a file.
+    pub fn file_size(&self, handle: u32, path: &ArchivePath) -> Result<Option<u64>> {
+        Ok(file_row(&*self.session(handle)?, path)?.size)
     }
 
-    /// How many names extracting everything into `folder` would find taken
+    /// Stream one file to `sink` (the preview). What the sink received may be
+    /// used only when this returns `Ok`: an entry that did not pass its
+    /// format's check is an error.
+    pub fn read_entry(
+        &self,
+        handle: u32,
+        path: &ArchivePath,
+        cancel: &CancellationToken,
+        sink: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    ) -> Result<()> {
+        let s = self.session(handle)?;
+        let index = file_row(&s, path)?
+            .index
+            .ok_or_else(|| invalid("no such file in this archive"))?;
+        if cancel.is_cancelled() {
+            return Err(MochiError::new(ErrorCode::Cancelled, "preview cancelled"));
+        }
+        let read = self
+            .client()
+            .with_cancel(cancel.flag())
+            .read_entry(&s.path, index, s.password.as_ref(), sink)
+            .map_err(|e| mochi_error(&e))?;
+        if !read.outcome.is_clean() {
+            return Err(MochiError::new(ErrorCode::IoError, read.outcome.describe()));
+        }
+        Ok(())
+    }
+
+    /// What the archive has at its top level.
+    pub fn layout(&self, handle: u32) -> Result<Layout> {
+        Ok(Layout::of_foreign(&core_entries(
+            &self.session(handle)?.entries,
+        )))
+    }
+
+    /// How many names extracting everything into the chosen folder would find taken
     /// (nothing is written). A quick verb never adds to or replaces what is
     /// there, so a folder that exists counts too.
-    pub fn collisions(&self, handle: u32, folder: &Path) -> Result<u64> {
+    pub fn collisions(&self, handle: u32, destination: &Destination) -> Result<u64> {
         let s = self.session(handle)?;
-        let mut root = OsRestoreDir::open(folder)?;
+        let folder = destination
+            .get()
+            .ok_or_else(|| invalid("choose the folder to extract into first"))?;
+        let entries = core_entries(&s.entries);
+        let mut root = destination.open_root(&folder, || Ok(Layout::of_foreign(&entries)))?;
         let plan = plan_foreign(
-            &core_entries(&s.entries),
+            &entries,
             &[],
             &mut root,
             mochi_core::restore::OnExisting::Keep,
@@ -675,10 +717,14 @@ impl Foreign {
                 .ok_or_else(|| invalid("choose the folder to extract into first"))?,
         };
         let wanted = selection(keys)?;
-        let mut root = OsRestoreDir::open(&folder)?;
+        let entries = core_entries(&s.entries);
+        let mut root = match &picked {
+            Some(p) => Root::plain(p)?,
+            None => destination.open_root(&folder, || Ok(Layout::of_foreign(&entries)))?,
+        };
         // Looked at as "Replace" would (see `extract::plan`). Nothing is written.
         let plan = plan_foreign(
-            &core_entries(&s.entries),
+            &entries,
             &wanted,
             &mut root,
             mochi_core::restore::OnExisting::Replace,
@@ -767,6 +813,7 @@ impl Foreign {
         match self.plan(destination, Some(folder), handle, keys) {
             Ok(p) => {
                 destination.record_under(parent.to_path_buf());
+                destination.named_for_archive(&s.path);
                 Ok(p)
             }
             Err(e) => {
@@ -909,8 +956,10 @@ impl Foreign {
         let folder = destination
             .get()
             .ok_or_else(|| invalid("choose the folder to extract into first"))?;
-        let root = OsRestoreDir::open(&folder)?.with_set_aside(crate::trashbin::set_aside());
         let entries = core_entries(&s.entries);
+        let root = destination
+            .open_root(&folder, || Ok(Layout::of_foreign(&entries)))?
+            .with_set_aside(crate::trashbin::set_aside());
         let options = ForeignRestoreOptions {
             refuse_on_exceptions: on_conflict == ConflictChoice::Stop,
             skip_file_sync: crate::speed::skip_file_sync(),
@@ -1017,7 +1066,7 @@ impl Foreign {
 
 /// Feeds what the helper streams into the restorer, one file at a time.
 struct RestoreSink<'a, 'c, 'j> {
-    restorer: &'a mut ForeignRestorer<'c, 'j, OsRestoreDir>,
+    restorer: &'a mut ForeignRestorer<'c, 'j, Root>,
     ctx: &'a JobContext<'j>,
     /// How each delivered file ended, in the format's own words, with counts.
     seen: &'a mut BTreeMap<String, u64>,
@@ -1174,6 +1223,19 @@ fn report_view(report: &mochi_core::restore::RestoreReport, folder: &Path) -> Ex
 }
 
 impl Foreign {
+    /// Drag-out (`dragout`): which of `paths` are folders in the listing.
+    pub fn are_folders(&self, handle: u32, paths: &[ArchivePath]) -> Result<Vec<bool>> {
+        let s = self.session(handle)?;
+        Ok(paths
+            .iter()
+            .map(|p| {
+                s.tree
+                    .get(p)
+                    .is_some_and(|row| row.kind == ForeignKind::Directory)
+            })
+            .collect())
+    }
+
     /// Drag-out (`dragout`): the bytes the helper declares for the files at
     /// or under `keys`, before anything is extracted. Declared sizes are the
     /// archive's own claim, so this bounds the work only as far as the
@@ -1213,7 +1275,7 @@ mod tests {
     //! The desktop adapter against the real helper binary: listing, paging,
     //! passwords, the foreign test report's wording, and extraction through
     //! the core engine, including the hostile fixtures.
-    use mochi_core::job::{CancellationToken, NullProgress};
+    use mochi_core::job::NullProgress;
     use mochi_testkit::archive::Job;
 
     use super::*;
@@ -1837,5 +1899,54 @@ mod tests {
         );
         assert_eq!(f.search(s.handle, "hello", true).unwrap().total_hits, 0);
         assert_eq!(f.search(s.handle, "A.TXT", true).unwrap().total_hits, 1);
+    }
+
+    #[test]
+    fn a_file_is_previewed_from_memory_through_the_helper() {
+        use crate::preview::{preview_foreign, PreviewView, MAX_BYTES};
+        let f = service();
+        let cancel = CancellationToken::new();
+        for name in [
+            "basic_infozip.zip",
+            "basic.tar",
+            "basic.tar.gz",
+            "7z/basic.7z",
+        ] {
+            let s = f.open(&fx(name), None).unwrap();
+            let v = preview_foreign(&f, s.handle, &hex_key("a.txt"), MAX_BYTES, &cancel).unwrap();
+            assert!(
+                matches!(&v, PreviewView::Text { text, .. } if !text.is_empty()),
+                "{name}: {v:?}"
+            );
+            f.close(s.handle);
+        }
+        let s = f.open(&fx("basic_infozip.zip"), None).unwrap();
+        for bad in ["sub", "missing"] {
+            let e = preview_foreign(&f, s.handle, &hex_key(bad), MAX_BYTES, &cancel).unwrap_err();
+            assert_eq!(e.code, ErrorCode::InvalidArgument, "{bad}");
+        }
+        // Longer than the limit: not read.
+        let v = preview_foreign(&f, s.handle, &hex_key("sub/b.txt"), 599, &cancel).unwrap();
+        assert_eq!(v, PreviewView::TooLarge);
+        cancel.cancel();
+        let e = preview_foreign(&f, s.handle, &hex_key("a.txt"), MAX_BYTES, &cancel).unwrap_err();
+        assert_eq!(e.code, ErrorCode::Cancelled);
+    }
+
+    #[test]
+    fn a_preview_of_a_damaged_locked_linked_or_lying_entry_is_refused() {
+        use crate::preview::{preview_foreign, MAX_BYTES};
+        let f = service();
+        let cancel = CancellationToken::new();
+        for (archive, entry) in [
+            ("crc_corrupt.zip", "data.bin"),
+            ("zipcrypto.zip", "secret.txt"),
+            ("symlink.zip", "link_out"),
+            ("bomb_ratio.zip", "zeros.bin"),
+        ] {
+            let s = f.open(&fx(archive), None).unwrap();
+            let v = preview_foreign(&f, s.handle, &hex_key(entry), MAX_BYTES, &cancel);
+            assert!(v.is_err(), "{archive}: {v:?}");
+        }
     }
 }

@@ -109,3 +109,17 @@
 .quick-rename .quick-row {
   display: flex;
 }
+
+/* The Extract form (owner request 2026-12-23): the line under the folder says what it would do. */
+.quick-extract-preview {
+  min-height: 1.35em;
+}
+.quick .quick-extract-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+  gap: 0.75rem;
+  align-items: center;
+}
+.quick-extract-option select {
+  margin-top: 0;
+}

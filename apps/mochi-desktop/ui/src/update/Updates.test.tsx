@@ -9,7 +9,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import type { JobEvent } from "../ipc/jobs";
 import type { UpdateCheckView, UpdateOffer, UpdateSettingsView } from "../ipc/update";
 import { t } from "../i18n";
-import { failureText, Updates } from "./Updates";
+import { ALERTED_KEY, failureText, Updates } from "./Updates";
 
 type Internals = { runCallback: (id: number, data: unknown) => void };
 const internals = () =>
@@ -239,30 +239,61 @@ describe("failures", () => {
   });
 });
 
-describe("the update notice", () => {
-  test("a start-up check that finds a newer version shows the notice; hiding it keeps the offer", async () => {
-    backend({ settings: settings({ check_on_start: true }), check: { result: "available", offer: offer() } });
+describe("the start-up update alert", () => {
+  const startup = (version = "0.2.0") =>
+    backend({ settings: settings({ check_on_start: true }), check: { result: "available", offer: offer({ version }) } });
+  afterEach(() => window.localStorage.removeItem(ALERTED_KEY));
+
+  test("a start-up check that finds a newer version alerts; Not now keeps the offer in Settings", async () => {
+    startup();
     render(<Updates />);
-    const notice = await screen.findByTestId("update-notice");
-    expect(notice).toHaveTextContent(t("update.notice", { version: "0.2.0" }));
-    await userEvent.click(screen.getByTestId("update-notice-dismiss"));
-    expect(screen.queryByTestId("update-notice")).toBeNull();
+    const alert = await screen.findByRole("alertdialog");
+    expect(alert).toHaveTextContent(t("update.alertHeading", { version: "0.2.0" }));
+    expect(alert).toHaveTextContent(t("update.alertText", { current: "0.1.0" }));
+    await userEvent.click(screen.getByTestId("update-alert-later"));
+    expect(screen.queryByTestId("update-alert")).toBeNull();
     expect(screen.getByTestId("update-dialog")).toBeInTheDocument();
   });
 
-  test("the explicit button shows the offer in Settings only, with no notice", async () => {
+  test("each version alerts once, across restarts; a newer one alerts again", async () => {
+    startup();
+    const first = render(<Updates />);
+    await screen.findByTestId("update-alert");
+    expect(window.localStorage.getItem(ALERTED_KEY)).toBe("0.2.0");
+    first.unmount();
+    startup();
+    const second = render(<Updates />);
+    await screen.findByTestId("update-dialog");
+    expect(screen.queryByTestId("update-alert")).toBeNull();
+    second.unmount();
+    startup("0.3.0");
+    render(<Updates />);
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(t("update.alertHeading", { version: "0.3.0" }));
+  });
+
+  test("focus starts on View update, Tab stays inside the alert, and Escape closes it", async () => {
+    startup();
+    render(<Updates />);
+    await screen.findByTestId("update-alert");
+    const view = screen.getByTestId("update-alert-view");
+    const later = screen.getByTestId("update-alert-later");
+    await waitFor(() => expect(document.activeElement).toBe(view));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(later);
+    await userEvent.tab();
+    expect(document.activeElement).toBe(view);
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(later);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("update-alert")).toBeNull();
+  });
+
+  test("the explicit button shows the offer in Settings only, with no alert", async () => {
     backend({ check: { result: "available", offer: offer() } });
     render(<Updates />);
     await userEvent.click(await screen.findByTestId("update-check"));
     await screen.findByTestId("update-dialog");
-    expect(screen.queryByTestId("update-notice")).toBeNull();
-  });
-
-  test("Not now in Settings also clears the notice", async () => {
-    backend({ settings: settings({ check_on_start: true }), check: { result: "available", offer: offer() } });
-    render(<Updates />);
-    await screen.findByTestId("update-notice");
-    await userEvent.click(screen.getByTestId("update-later"));
-    expect(screen.queryByTestId("update-notice")).toBeNull();
+    expect(screen.queryByTestId("update-alert")).toBeNull();
+    expect(window.localStorage.getItem(ALERTED_KEY)).toBeNull();
   });
 });

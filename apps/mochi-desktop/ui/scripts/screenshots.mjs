@@ -66,7 +66,7 @@ const stub = () => {
         case "entry_details": return { key: args.key, path: { text: HOSTILE, verbatim: true }, kind: "file", size: "1536", content_hash: "d".repeat(64), file_version_id: "e".repeat(64), attributes: { state: "recorded", posix: { mode: 0o644, uid: 1000, gid: 1000 }, windows: null, mtime: "2026-10-12T10:00:00Z" } };
         case "preview_entry": {
           const file = new TextDecoder().decode(new Uint8Array(args.key.match(/../g).map((h) => parseInt(h, 16))));
-          if (file.endsWith(".txt")) return { kind: "text", text: `Packing list\n${HOSTILE}\n\n` + Array.from({ length: 40 }, (_, i) => `${i + 1}. Item ${i + 1}`).join("\n"), truncated: false, lossy: false };
+          if (file.endsWith(".txt")) return { kind: "text", text: `Packing list\n${HOSTILE}\n\n` + Array.from({ length: 40 }, (_, i) => `${i + 1}. Item ${i + 1}`).join("\n"), truncated: false, lossy: false, markdown: null };
           if (!file.endsWith(".png")) return { kind: "unsupported" };
           const c = Object.assign(document.createElement("canvas"), { width: 960, height: 600 });
           const g = c.getContext("2d");

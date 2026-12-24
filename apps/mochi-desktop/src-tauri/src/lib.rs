@@ -26,6 +26,7 @@ pub mod history;
 pub mod ipc;
 pub mod jobs;
 pub mod launch;
+pub mod markdown;
 mod picker;
 pub mod preview;
 pub mod quick;

@@ -549,7 +549,7 @@ function Main {
     $seen = if ($names) { if (@($names | Where-Object { $_ -like "*$trickyName*" }).Count -gt 0) { 'the window text includes the archive file name' } else { 'window readable, archive name not found in it' } } else { 'window text not readable' }
     "window opened; $seen"
   }
-  Check 'B-SINGLE-INSTANCE' 'A second .mochi opened while MOCHI runs goes to the same window (no second window or process)' {
+  Check 'B-SINGLE-INSTANCE' 'A second .mochi opened while MOCHI runs goes to the running app (no second process; its own window is W-09b)' {
     $before = @(Get-AppProcs | Where-Object { $_.Name -notlike 'msedgewebview2*' })
     Start-Process -FilePath $archive2
     Start-Sleep 12
@@ -557,8 +557,8 @@ function Main {
     $win = @($after | Where-Object { $_.MainWindowHandle -ne 0 })
     if ($before.Count -ne 1) { Fail "expected one MOCHI process before the second open, found $($before.Count)" }
     if ($after.Count -ne 1) { Fail "expected one MOCHI process after the second open, found $($after.Count)" }
-    if ($win.Count -ne 1) { Fail "expected one window after the second open, found $($win.Count)" }
-    "1 process and 1 window before and after"
+    if ($win.Count -ne 1) { Fail "MOCHI shows no window after the second open" }
+    "1 process before and after, with a window"
   }
   Stop-App
 
@@ -672,9 +672,15 @@ function Main {
   Shot 'verbs-done'
   Stop-App
 
-  Check 'B-UNINSTALL' 'Uninstall (opt-in installed): install directory gone, shortcuts and Apps entry gone' {
+  Check 'B-UNINSTALL' 'Uninstall (opt-in installed): nothing but the user''s archive history left in the install directory, shortcuts and Apps entry gone' {
     $r = Uninstall-Mochi
-    if (Test-Path $InstallDir) { Fail $r }
+    # The app ran, so its archive history (spec B.2.22) is there; it is user data and stays
+    # unless "Delete the application data" is ticked (packaging/smoke-nsis.ps1 tests both).
+    if (Test-Path $InstallDir) {
+      $other = @(Get-ChildItem $InstallDir -Force | Where-Object { $_.Name -notin 'heads.json', 'heads.json.lock', 'evidence' })
+      if ($other.Count) { Fail $r }
+      $r = "only the archive history is left: $((Get-ChildItem $InstallDir -Force | ForEach-Object { $_.Name }) -join ', ')"
+    }
     if (@(Get-Shortcuts).Count) { Fail "a shortcut to MOCHI remains: $((Get-Shortcuts | ForEach-Object { $_.Link }) -join '; ')" }
     $r
   }

@@ -307,13 +307,22 @@ jobs:
           $env:WEBVIEW2_USER_DATA_FOLDER = $udf
           $p = Start-Process -FilePath target\debug\mochi-desktop.exe -PassThru `
             -RedirectStandardOutput "$env:RUNNER_TEMP\app-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\app-err.txt"
-          Start-Sleep -Seconds 15
+          # Asked every second for up to 90 s, not once after a fixed wait: a cold
+          # WebView2 on a busy runner can need longer. An app that never gets
+          # there still fails, and the log says how long a good start took.
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $ok = $false
+          $last = "not asked"
+          while (-not $ok -and -not $p.HasExited -and $watch.Elapsed.TotalSeconds -lt 90) {
+            Start-Sleep -Seconds 1
+            try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9222/json/version -TimeoutSec 5).Content; $ok = $true } catch { $last = $_.Exception.Message }
+          }
           $alive = -not $p.HasExited
-          "app alive after 15 s: $alive"
+          "app alive: $alive; DevTools answered: $ok; after $([int]$watch.Elapsed.TotalSeconds) s"
+          if (-not $ok) { "no DevTools endpoint on 9222: $last" }
           $port = Get-ChildItem -Path $udf -Recurse -Filter DevToolsActivePort -ErrorAction SilentlyContinue
           "DevToolsActivePort found: $([bool]$port)"
-          $ok = $false
-          try { (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9222/json/version -TimeoutSec 5).Content; $ok = $true } catch { "no DevTools endpoint on 9222: $($_.Exception.Message)" }
+          "WebView2 processes: $(@(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
           if ($alive) { Stop-Process -Id $p.Id -Force }
           "--- app stderr"; Get-Content "$env:RUNNER_TEMP\app-err.txt" -ErrorAction SilentlyContinue
           if (-not ($alive -and $ok)) { exit 1 }

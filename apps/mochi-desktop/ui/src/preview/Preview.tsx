@@ -7,6 +7,7 @@ import { formatNumber, t } from "../i18n";
 import type { NameText } from "../ipc/browse";
 import { cancelPreview } from "../ipc/preview";
 import type { PreviewView } from "../ipc/preview";
+import { Rendered } from "./Rendered";
 
 /** Longest side of the canvas an image is drawn on; the window is never larger than this. */
 const MAX_SIDE = 2048;
@@ -66,6 +67,53 @@ function ImagePreview({ image, name }: { image: Extract<PreviewView, { kind: "im
   );
 }
 
+/** A text file: as it is, or for Markdown also rendered, with a switch between the two. */
+function TextPreview({ view, name }: { view: Extract<PreviewView, { kind: "text" }>; name: string }) {
+  const [mode, setMode] = useState<"rendered" | "code">("rendered");
+  const { markdown } = view;
+  const label = t("preview.textOf", { name });
+  const rendered = markdown !== null && mode === "rendered";
+  return (
+    <>
+      {markdown !== null && (
+        <div className="find-segmented preview-mode" role="group" aria-label={t("preview.modeLabel")} data-testid="preview-mode">
+          {(["rendered", "code"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              data-testid={`preview-mode-${m}`}
+              className={mode === m ? "on" : undefined}
+              onClick={() => setMode(m)}
+            >
+              {t(m === "rendered" ? "preview.modeRendered" : "preview.modeCode")}
+            </button>
+          ))}
+        </div>
+      )}
+      {rendered ? (
+        <Rendered markdown={markdown} label={label} />
+      ) : (
+        // Focusable, so the keyboard can scroll it.
+        <pre className="preview-text" tabIndex={0} role="group" aria-label={label} data-testid="preview-text">
+          {view.text}
+        </pre>
+      )}
+      {view.text === "" && <p className="note">{t("preview.empty")}</p>}
+      {(view.truncated || (rendered && markdown.cut)) && (
+        <p role="note" className="note" data-testid="preview-truncated">
+          {t("preview.truncated")}
+        </p>
+      )}
+      {view.lossy && (
+        <p role="note" className="note" data-testid="preview-lossy">
+          {t("preview.lossy")}
+        </p>
+      )}
+    </>
+  );
+}
+
 /**
  * One file of an open archive, shown without extracting it (owner request 2026-12-23). The
  * caller mounts it once per file (`key`). Text is a text node like every other string from an
@@ -111,25 +159,7 @@ export function Preview({
         </p>
       )}
       {view === null && error === null && <p role="status">{t("common.loading")}</p>}
-      {view?.kind === "text" && (
-        <>
-          {/* Focusable, so the keyboard can scroll it. */}
-          <pre className="preview-text" tabIndex={0} role="group" aria-label={t("preview.textOf", { name: name.text })} data-testid="preview-text">
-            {view.text}
-          </pre>
-          {view.text === "" && <p className="note">{t("preview.empty")}</p>}
-          {view.truncated && (
-            <p role="note" className="note" data-testid="preview-truncated">
-              {t("preview.truncated")}
-            </p>
-          )}
-          {view.lossy && (
-            <p role="note" className="note" data-testid="preview-lossy">
-              {t("preview.lossy")}
-            </p>
-          )}
-        </>
-      )}
+      {view?.kind === "text" && <TextPreview view={view} name={name.text} />}
       {view?.kind === "image" && <ImagePreview image={view} name={name.text} />}
       {(view?.kind === "unsupported" || view?.kind === "too_large") && (
         <p data-testid="preview-none">{t(view.kind === "too_large" ? "preview.tooLarge" : "preview.unsupported")}</p>

@@ -169,7 +169,7 @@ test("a Markdown file shows rendered, and as code with one click; nothing in it 
   expect(screen.getByTestId("preview-text").textContent).toBe(source);
   expect(screen.queryByTestId("preview-markdown")).toBeNull();
   expect(screen.queryByTestId("preview-inert")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Rendered" }));
+  await user.click(screen.getByRole("button", { name: "Preview" }));
   expect(screen.getByTestId("preview-markdown")).toBeInTheDocument();
 });
 

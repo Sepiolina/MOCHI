@@ -92,6 +92,16 @@ test("while a job runs, every action that starts one waits; selecting and copyin
   for (const id of ["copyNames", "selectAll", "info", "search"] as const) expect(a[id].enabled, id).toBe(true);
 });
 
+test("Preview needs exactly one file selected, in any archive and version, and works while a job runs", () => {
+  const one = { selected: 1, total: 5, oneFile: true };
+  for (const a of [MOCHI_HEAD, { kind: "mochi", viewingHead: false }, { kind: "foreign", busy: true }] as ArchiveContext[]) {
+    expect(availableActions(a, one).preview.enabled).toBe(true);
+    expect(availableActions(a, SOME).preview).toEqual({ enabled: false, reason: "notOneFile" });
+    expect(availableActions(a, NONE).preview.reason).toBe("noSelection");
+  }
+  expect(availableActions({ kind: "none" }, one).preview.reason).toBe("noArchive");
+});
+
 test("Select all needs something to select", () => {
   expect(availableActions(MOCHI_HEAD, { selected: 0, total: 0 }).selectAll).toEqual({
     enabled: false,
@@ -108,7 +118,7 @@ test("passphrases are for an open encrypted MOCHI archive only", () => {
 });
 
 test("every reason has wording, and none of it claims success or safety", () => {
-  for (const r of ["noArchive", "locked", "readOnly", "oldVersion", "noSelection", "emptyList", "busy", "notEncrypted"] as const) {
+  for (const r of ["noArchive", "locked", "readOnly", "oldVersion", "noSelection", "notOneFile", "emptyList", "busy", "notEncrypted"] as const) {
     const text = reasonText(r);
     expect(text.length).toBeGreaterThan(5);
     expect(text).not.toMatch(/safe|backed up|preserved|secure/i);

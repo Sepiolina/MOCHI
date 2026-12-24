@@ -7,7 +7,12 @@
 //! 1. The webview calls [`drag_out`] (a MOCHI archive) or [`drag_out_foreign`]
 //!    (ZIP, 7z, RAR, tar) with the archive handle and the entry keys of the
 //!    selection. It never names a path and never sees one.
-//! 2. Rust checks the selection and its declared size (at most [`MAX_BYTES`]),
+//! 2. **On Windows the drag starts at once** ([`Background`], owner request
+//!    2026-12-23): steps 3 and 4 run on a thread of their own while the user
+//!    moves the pointer, the drag names the paths the entries will have, and a
+//!    drop is held back until they are complete (`mochi-dragsource`). On Linux
+//!    steps 3 and 4 come first and the drag starts after them.
+//! 3. Rust checks the selection and its declared size (at most [`MAX_BYTES`]),
 //!    makes a fresh, randomly named, owner-only folder under the app's cache
 //!    directory (`<cache>/drag-out/<random>/`), and extracts into its `stage`
 //!    folder through the **same code the Extract job runs**
@@ -15,16 +20,26 @@
 //!    restore engine, which never follows a link, never overwrites, and
 //!    publishes a file only after its content verified (or, for a foreign
 //!    format, after the format's own check). There is no second extractor.
-//! 3. The engine keeps full archive paths, so each selected entry is then
+//! 4. The engine keeps full archive paths, so each selected entry is then
 //!    moved (a rename inside the same folder, not a copy) to the top level of
 //!    the sibling `items` folder under its own name: `a/b/c.txt` becomes
 //!    `items/c.txt`, a selected folder `a/b` becomes `items/b/...`. Two
 //!    entries with one name get `name (2).ext`.
-//! 4. The operating system's drag starts from the main window with the
-//!    top-level items, through the `drag` crate (Apache-2.0 OR MIT, by
-//!    CrabNebula; Windows: OLE `DoDragDrop`, Linux: a GTK drag source). The
+//! 5. The operating system's drag runs from the main window with the
+//!    top-level items: on Windows through `mochi-dragsource` (OLE
+//!    `DoDragDrop`), on Linux through the `drag` crate (Apache-2.0 OR MIT, by
+//!    CrabNebula; a GTK drag source). The
 //!    plugin `tauri-plugin-drag` is **not** used and no plugin permission is
 //!    granted: the webview can only call the two commands below.
+//!
+//! # The last step: moved or copied
+//!
+//! Extracting straight into the folder dropped on would need that folder's
+//! path, which the system does not tell a drag source; guessing it could put
+//! files in the wrong place. Instead the files are offered on Windows for
+//! moving as well as copying. Explorer moves within one drive, which is a
+//! rename: nothing is written twice. To another drive it copies. The archive
+//! itself is never changed by either.
 //!
 //! # Clean-up
 //!
@@ -41,13 +56,15 @@
 //! * The size check uses the sizes the archive *declares*. A foreign archive
 //!   can lie; the helper's own limits (zip-bomb ratios, totals) apply as for
 //!   any extract.
-//! * Extraction happens before the drag starts. A large selection takes time,
-//!   and the operating system starts a drag only while the mouse button is
-//!   still held, so the interface should start the call as the drag gesture
-//!   begins and suggest Extract for a big selection.
+//! * On Linux extraction happens before the drag starts. A large selection
+//!   takes time, and the operating system starts a drag only while the mouse
+//!   button is still held, so the interface should start the call as the drag
+//!   gesture begins. (Windows: see step 2. A file manager asks a GTK drag
+//!   source for the files while the pointer is still moving, so the same
+//!   cannot be done there with this crate.)
 //! * Any entry that cannot be extracted (a name the file system cannot hold,
-//!   a failed check) refuses the whole drag with its reason: nothing partial
-//!   is offered to the file manager. (A foreign archive's links and special
+//!   a failed check) refuses the whole drag with its reason (on Windows the drag
+//!   under way ends without a drop): nothing partial is offered to the file manager. (A foreign archive's links and special
 //!   files are skipped by design in every extract and do not refuse.)
 //! * Linux (`drag` 2.1): the file URIs are not percent-encoded by the crate,
 //!   so names containing `%`, `#` or `?` may be misread by a file manager.
@@ -55,14 +72,16 @@
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc;
+#[cfg(not(windows))]
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use mochi_core::catalog::namespace::EntryKind;
 use mochi_core::catalog::path::ArchivePath;
-use mochi_core::job::{CancellationToken, JobContext, NullProgress};
+use mochi_core::job::{CancellationToken, JobContext, NullProgress, ProgressEvent, ProgressSink};
 use mochi_core::{ErrorCode, MochiError, Result};
 use tauri::{AppHandle, DragDropEvent, Manager, State, WebviewWindow};
 
@@ -81,15 +100,21 @@ pub const MAX_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 /// A drag-out folder older than this is deleted by the sweep.
 pub const MAX_AGE: Duration = Duration::from_secs(60 * 60);
 
+/// Most characters of each line the interface gives for the progress window.
+#[cfg(windows)]
+const MAX_WORDS: usize = 200;
+
 /// How long a command waits to learn whether the drag started. A drag that is
 /// still running after this (Windows runs the whole drag inside the call) has
 /// started; an immediate failure arrives well within it.
+#[cfg(not(windows))]
 const START_WAIT: Duration = Duration::from_secs(2);
 
 /// Names tried for one duplicated name (`name (2)` ... `name (999)`).
 const MAX_DUPLICATES: u32 = 999;
 
 /// The drag image: the app icon, small. Generic; it reveals nothing.
+#[cfg(not(windows))]
 const DRAG_IMAGE: &[u8] = include_bytes!("../icons/32x32.png");
 
 /// The extraction folder inside one drag-out folder (full archive paths).
@@ -507,14 +532,66 @@ fn check_size(bytes: u64, max: u64) -> Result<()> {
     Ok(())
 }
 
+/// A checked selection: what will be dragged, before anything is extracted.
+#[derive(Debug)]
+struct Selected {
+    /// The items in path order, each with whether it is a folder.
+    tops: Vec<(ArchivePath, bool)>,
+    /// The bytes their files declare.
+    bytes: u64,
+}
+
+impl Selected {
+    fn paths(&self) -> Vec<ArchivePath> {
+        self.tops.iter().map(|(p, _)| p.clone()).collect()
+    }
+}
+
+/// Check a selection of snapshot `seq` against the verified catalog:
+/// `INVALID_ARGUMENT` for a key the snapshot lacks, `LIMIT_EXCEEDED` for more
+/// than `max` declared bytes.
+fn select_mochi(
+    archives: &Archives,
+    handle: ArchiveHandle,
+    seq: u32,
+    keys: &[PathKey],
+    max: u64,
+) -> Result<Selected> {
+    let tops = top_level(keys)?;
+    let (bytes, folders) = mochi_bytes(archives, handle, seq, &tops)?;
+    check_size(bytes, max)?;
+    Ok(Selected {
+        tops: tops.into_iter().zip(folders).collect(),
+        bytes,
+    })
+}
+
+/// [`select_mochi`] for an open foreign archive, against its listing.
+fn select_foreign(
+    foreign: &Foreign,
+    handle: ArchiveHandle,
+    keys: &[PathKey],
+    max: u64,
+) -> Result<Selected> {
+    let tops = top_level(keys)?;
+    let bytes = foreign.declared_bytes(handle, keys)?;
+    check_size(bytes, max)?;
+    let folders = foreign.are_folders(handle, &tops)?;
+    Ok(Selected {
+        tops: tops.into_iter().zip(folders).collect(),
+        bytes,
+    })
+}
+
 /// The bytes the selected files of snapshot `seq` declare, from the verified
-/// catalog; `INVALID_ARGUMENT` for a key the snapshot lacks.
+/// catalog, and which of `tops` are folders; `INVALID_ARGUMENT` for a key the
+/// snapshot lacks.
 fn mochi_bytes(
     archives: &Archives,
     handle: ArchiveHandle,
     seq: u32,
     tops: &[ArchivePath],
-) -> Result<u64> {
+) -> Result<(u64, Vec<bool>)> {
     let (_src, head, _opts) = archives.open_for_read(handle, u64::from(seq))?;
     let snapshot = head.catalog.replay(None)?;
     if let Some(missing) = tops.iter().find(|t| snapshot.get(t).is_none()) {
@@ -523,6 +600,14 @@ fn mochi_bytes(
             String::from_utf8_lossy(missing.as_stored())
         )));
     }
+    let folders = tops
+        .iter()
+        .map(|t| {
+            snapshot
+                .get(t)
+                .is_some_and(|e| e.kind == EntryKind::Directory)
+        })
+        .collect();
     let versions = head.catalog.file_versions()?;
     let wanted: HashSet<ArchivePath> = tops.iter().cloned().collect();
     let mut total = 0u64;
@@ -538,7 +623,7 @@ fn mochi_bytes(
         })?;
         total = total.saturating_add(version.logical_len);
     }
-    Ok(total)
+    Ok((total, folders))
 }
 
 // ---------------------------------------------------------------------------
@@ -580,57 +665,85 @@ fn exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-/// `dir/name`, or `dir/name (2).ext`, `(3)`, ... if that is taken. A folder's
-/// whole name is the stem.
-fn unique_in(dir: &Path, name: &OsStr, is_dir: bool) -> Result<PathBuf> {
-    let first = dir.join(name);
-    if !exists(&first) {
-        return Ok(first);
-    }
-    let as_path = Path::new(name);
-    let (stem, ext) = if is_dir {
-        (name.to_owned(), None)
-    } else {
-        (
-            as_path.file_stem().unwrap_or(name).to_owned(),
-            as_path.extension().map(OsStr::to_owned),
-        )
+/// The names `tops` get side by side in one folder: each its own, or
+/// `name (2).ext`, `(3)`, ... if an earlier one took that. A folder's whole name
+/// is the stem. Worked out before anything is extracted, because a drag names
+/// its files when it starts. On Windows names that differ only in case are one
+/// name; should the file system see two others as one, [`place`] refuses.
+fn names_side_by_side(tops: &[(ArchivePath, bool)]) -> Result<Vec<OsString>> {
+    let same = |name: &OsStr| -> OsString {
+        if cfg!(windows) {
+            name.to_string_lossy().to_lowercase().into()
+        } else {
+            name.to_owned()
+        }
     };
-    for n in 2..=MAX_DUPLICATES {
-        let mut candidate = stem.clone();
-        candidate.push(format!(" ({n})"));
-        if let Some(ext) = &ext {
-            candidate.push(".");
-            candidate.push(ext);
+    let mut taken: HashSet<OsString> = HashSet::with_capacity(tops.len());
+    let mut out = Vec::with_capacity(tops.len());
+    for (top, is_dir) in tops {
+        let name = os_name(top.components().last().unwrap_or_default())?;
+        if taken.insert(same(&name)) {
+            out.push(name);
+            continue;
         }
-        let path = dir.join(candidate);
-        if !exists(&path) {
-            return Ok(path);
-        }
+        let as_path = Path::new(&name);
+        let (stem, ext) = if *is_dir {
+            (name.as_os_str(), None)
+        } else {
+            (as_path.file_stem().unwrap_or(&name), as_path.extension())
+        };
+        let free = (2..=MAX_DUPLICATES).find_map(|n| {
+            let mut candidate = stem.to_owned();
+            candidate.push(format!(" ({n})"));
+            if let Some(ext) = ext {
+                candidate.push(".");
+                candidate.push(ext);
+            }
+            taken.insert(same(&candidate)).then_some(candidate)
+        });
+        out.push(free.ok_or_else(|| {
+            MochiError::new(
+                ErrorCode::LimitExceeded,
+                "too many selected entries share one name",
+            )
+        })?);
     }
-    Err(MochiError::new(
-        ErrorCode::LimitExceeded,
-        "too many selected entries share one name",
-    ))
+    Ok(out)
+}
+
+/// What the engine put at `top` below `stage`; refuses a link and nothing.
+fn staged(stage: &Path, top: &ArchivePath) -> Result<(PathBuf, std::fs::Metadata)> {
+    let from = stage_path(stage, top)?;
+    let meta = std::fs::symlink_metadata(&from).map_err(|_| {
+        invalid(format!(
+            "{:?} was not extracted, so it cannot be dragged; use Extract to see why",
+            String::from_utf8_lossy(top.as_stored())
+        ))
+    })?;
+    if meta.file_type().is_symlink() {
+        return Err(invalid("a link cannot be dragged"));
+    }
+    Ok((from, meta))
 }
 
 /// Move each selected entry from its place below `stage` to the top level of
 /// `items`, under its own name. Returns the new paths in selection order.
 pub(crate) fn gather(folder: &DragFolder, tops: &[ArchivePath]) -> Result<Vec<PathBuf>> {
     let stage = folder.stage();
+    let known = tops
+        .iter()
+        .map(|t| Ok((t.clone(), staged(&stage, t)?.1.is_dir())))
+        .collect::<Result<Vec<_>>>()?;
+    place(folder, tops, &names_side_by_side(&known)?)
+}
+
+/// [`gather`] under names already chosen, one for each of `tops`.
+fn place(folder: &DragFolder, tops: &[ArchivePath], names: &[OsString]) -> Result<Vec<PathBuf>> {
+    let stage = folder.stage();
     let items = folder.items();
     let mut out = Vec::with_capacity(tops.len());
-    for top in tops {
-        let from = stage_path(&stage, top)?;
-        let meta = std::fs::symlink_metadata(&from).map_err(|_| {
-            invalid(format!(
-                "{:?} was not extracted, so it cannot be dragged; use Extract to see why",
-                String::from_utf8_lossy(top.as_stored())
-            ))
-        })?;
-        if meta.file_type().is_symlink() {
-            return Err(invalid("a link cannot be dragged"));
-        }
+    for (top, name) in tops.iter().zip(names) {
+        let (from, _) = staged(&stage, top)?;
         // An archive may record a folder as read-only; moving an entry out of
         // such a folder needs write access to it. These are folders this
         // call just made.
@@ -639,8 +752,12 @@ pub(crate) fn gather(folder: &DragFolder, tops: &[ArchivePath]) -> Result<Vec<Pa
             relax_one(&stage_path(&stage, &dir)?);
             up = dir.parent();
         }
-        let name = os_name(top.components().last().unwrap_or_default())?;
-        let to = unique_in(&items, &name, meta.is_dir())?;
+        let to = items.join(name);
+        if exists(&to) {
+            return Err(invalid(
+                "two selected entries have names this system cannot tell apart",
+            ));
+        }
         std::fs::rename(&from, &to)
             .map_err(|e| io_error("could not place a selected entry for dragging", &e))?;
         out.push(to);
@@ -734,6 +851,45 @@ fn stage_and_gather(
     Ok(Prepared { folder, items })
 }
 
+/// The extraction itself: the Extract job's code, all or nothing.
+fn extract_mochi(
+    archives: &Archives,
+    handle: ArchiveHandle,
+    seq: u32,
+    keys: &[PathKey],
+    destination: &Destination,
+    ctx: &JobContext<'_>,
+) -> Result<()> {
+    let request = JobRequest::ExtractArchive {
+        handle,
+        seq,
+        keys: keys.to_vec(),
+        // Refuse before writing if a name cannot be held, rather than
+        // offering part of the selection.
+        on_conflict: ConflictChoice::Stop,
+    };
+    let done = extract::run(archives, destination, &request, ctx)?;
+    require_complete(done.extract.as_deref(), false)
+}
+
+/// [`extract_mochi`] for a foreign archive: the helper streams the entries
+/// into the same restore engine.
+fn extract_foreign(
+    foreign: &Foreign,
+    handle: ArchiveHandle,
+    keys: &[PathKey],
+    destination: &Destination,
+    ctx: &JobContext<'_>,
+) -> Result<()> {
+    let request = JobRequest::ExtractForeign {
+        handle,
+        keys: keys.to_vec(),
+        on_conflict: ConflictChoice::Stop,
+    };
+    let done = foreign.run(destination, &request, ctx)?;
+    require_complete(done.extract.as_deref(), true)
+}
+
 /// Extract the selection of snapshot `seq` of an open MOCHI archive (unlocked
 /// in its session, if Encrypted) into a fresh folder below `base` (from
 /// [`ensure_base`]) and put the selected entries at its top level.
@@ -750,29 +906,18 @@ pub fn prepare_mochi(
     keys: &[PathKey],
     max_bytes: u64,
 ) -> Result<Prepared> {
-    let tops = top_level(keys)?;
-    check_size(mochi_bytes(archives, handle, seq, &tops)?, max_bytes)?;
-    let request = JobRequest::ExtractArchive {
-        handle,
-        seq,
-        keys: keys.to_vec(),
-        // Refuse before writing if a name cannot be held, rather than
-        // offering part of the selection.
-        on_conflict: ConflictChoice::Stop,
-    };
+    let selected = select_mochi(archives, handle, seq, keys, max_bytes)?;
     let cancel = CancellationToken::new();
     let ctx = JobContext {
         progress: &NullProgress,
         cancel: &cancel,
     };
-    stage_and_gather(base, &tops, |destination| {
-        let done = extract::run(archives, destination, &request, &ctx)?;
-        require_complete(done.extract.as_deref(), false)
+    stage_and_gather(base, &selected.paths(), |destination| {
+        extract_mochi(archives, handle, seq, keys, destination, &ctx)
     })
 }
 
-/// [`prepare_mochi`] for an open foreign archive (ZIP, 7z, RAR, tar): the
-/// helper streams the entries into the same restore engine as Extract.
+/// [`prepare_mochi`] for an open foreign archive (ZIP, 7z, RAR, tar).
 pub fn prepare_foreign(
     foreign: &Foreign,
     base: &Path,
@@ -780,21 +925,237 @@ pub fn prepare_foreign(
     keys: &[PathKey],
     max_bytes: u64,
 ) -> Result<Prepared> {
-    let tops = top_level(keys)?;
-    check_size(foreign.declared_bytes(handle, keys)?, max_bytes)?;
-    let request = JobRequest::ExtractForeign {
-        handle,
-        keys: keys.to_vec(),
-        on_conflict: ConflictChoice::Stop,
-    };
+    let selected = select_foreign(foreign, handle, keys, max_bytes)?;
     let cancel = CancellationToken::new();
     let ctx = JobContext {
         progress: &NullProgress,
         cancel: &cancel,
     };
-    stage_and_gather(base, &tops, |destination| {
-        let done = foreign.run(destination, &request, &ctx)?;
-        require_complete(done.extract.as_deref(), true)
+    stage_and_gather(base, &selected.paths(), |destination| {
+        extract_foreign(foreign, handle, keys, destination, &ctx)
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Extraction behind a drag that has already started
+// ---------------------------------------------------------------------------
+
+/// Where a [`Background`] extraction stands. The folder belongs to the worker
+/// until it is ready, then to this; whoever drops it deletes it.
+#[derive(Debug)]
+enum Work {
+    Working,
+    Ready(DragFolder),
+    /// The reason, until [`Background::failure`] takes it.
+    Failed(Option<MochiError>),
+}
+
+/// How far a [`Background`] extraction is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stand {
+    Working,
+    Ready,
+    Failed,
+}
+
+#[derive(Debug)]
+struct Shared {
+    work: Mutex<Work>,
+    cancel: CancellationToken,
+    /// Entries, as the engine reports them.
+    done: AtomicU64,
+    total: AtomicU64,
+}
+
+impl Shared {
+    fn work(&self) -> MutexGuard<'_, Work> {
+        self.work.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl ProgressSink for Shared {
+    fn report(&self, event: &ProgressEvent) {
+        self.done.store(event.completed, Ordering::Relaxed);
+        self.total
+            .store(event.total.unwrap_or(0), Ordering::Relaxed);
+    }
+}
+
+/// An extraction that runs while its files are already being dragged. The
+/// paths are known from the start; the files are there, all of them and
+/// verified, once [`Background::stand`] is [`Stand::Ready`]. Dropping it
+/// cancels the extraction and deletes the folder, unless
+/// [`Background::keep`] was called.
+#[derive(Debug)]
+pub struct Background {
+    paths: Vec<PathBuf>,
+    stage: PathBuf,
+    bytes: u64,
+    shared: Arc<Shared>,
+}
+
+/// With more entries than this, progress is counted in entries, not bytes.
+const MEASURED_ENTRIES: u64 = 32;
+
+impl Background {
+    fn begin(
+        base: &Path,
+        selected: &Selected,
+        extract: impl FnOnce(&Destination, &JobContext<'_>) -> Result<()> + Send + 'static,
+    ) -> Result<Self> {
+        let names = names_side_by_side(&selected.tops)?;
+        let tops = selected.paths();
+        let folder = DragFolder::create(base)?;
+        let items = folder.items();
+        let me = Background {
+            paths: names.iter().map(|n| items.join(n)).collect(),
+            stage: folder.stage(),
+            bytes: selected.bytes,
+            shared: Arc::new(Shared {
+                work: Mutex::new(Work::Working),
+                cancel: CancellationToken::new(),
+                done: AtomicU64::new(0),
+                total: AtomicU64::new(0),
+            }),
+        };
+        let shared = Arc::clone(&me.shared);
+        std::thread::Builder::new()
+            .name("drag-out".to_owned())
+            .spawn(move || {
+                let work = || -> Result<DragFolder> {
+                    let destination = Destination::default();
+                    destination.set(folder.stage());
+                    let ctx = JobContext {
+                        progress: &*shared,
+                        cancel: &shared.cancel,
+                    };
+                    extract(&destination, &ctx)?;
+                    place(&folder, &tops, &names)?;
+                    shared.cancel.check()?;
+                    Ok(folder)
+                };
+                // A drag waits for the answer, so there must always be one.
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                    .unwrap_or_else(|_| {
+                        Err(MochiError::new(
+                            ErrorCode::IoError,
+                            "the extraction stopped unexpectedly",
+                        ))
+                    });
+                *shared.work() = match result {
+                    Ok(folder) => Work::Ready(folder),
+                    Err(e) => Work::Failed(Some(e)),
+                };
+            })
+            .map_err(|e| io_error("could not start the extraction", &e))?;
+        Ok(me)
+    }
+
+    /// The top-level items to drag, in archive path order. They exist once
+    /// this is ready.
+    pub fn paths(&self) -> &[PathBuf] {
+        &self.paths
+    }
+
+    pub fn stand(&self) -> Stand {
+        match &*self.shared.work() {
+            Work::Working => Stand::Working,
+            Work::Ready(_) => Stand::Ready,
+            Work::Failed(_) => Stand::Failed,
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.shared.cancel.cancel();
+    }
+
+    /// Why the extraction failed; `None` if it did not, or if it stopped
+    /// because it was cancelled.
+    pub fn failure(&self) -> Option<MochiError> {
+        match &mut *self.shared.work() {
+            Work::Failed(e) => e.take().filter(|e| e.code != ErrorCode::Cancelled),
+            _ => None,
+        }
+    }
+
+    /// Leave a ready folder to the program it was dropped on and the sweep.
+    pub fn keep(&self) {
+        if let Work::Ready(folder) = &mut *self.shared.work() {
+            folder.keep();
+        }
+    }
+
+    /// Done and total: bytes on disk for a few entries (one big file would
+    /// otherwise stand at nothing until its end), else entries. The total is
+    /// what the archive declares; 0 means not known yet.
+    pub fn progress(&self) -> (u64, u64) {
+        let total = self.shared.total.load(Ordering::Relaxed);
+        if (1..=MEASURED_ENTRIES).contains(&total) && self.bytes > 0 {
+            let mut left = 4 * MEASURED_ENTRIES;
+            (written(&self.stage, &mut left).min(self.bytes), self.bytes)
+        } else {
+            (self.shared.done.load(Ordering::Relaxed), total)
+        }
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        self.shared.cancel.cancel();
+    }
+}
+
+/// The bytes of the files below `dir`, looking at no more than `left` entries
+/// and following no link.
+fn written(dir: &Path, left: &mut u64) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut sum = 0u64;
+    for entry in entries.flatten() {
+        if *left == 0 {
+            break;
+        }
+        *left -= 1;
+        // By path, not from the directory listing: Windows updates the size
+        // there only when a file is closed.
+        let path = entry.path();
+        match std::fs::symlink_metadata(&path) {
+            Ok(m) if m.is_dir() => sum = sum.saturating_add(written(&path, left)),
+            Ok(m) if m.is_file() => sum = sum.saturating_add(m.len()),
+            _ => {}
+        }
+    }
+    sum
+}
+
+/// [`prepare_mochi`] behind a drag that starts now: the selection is checked
+/// here, with the same refusals, and extracted in the background.
+pub fn begin_mochi(
+    archives: Arc<Archives>,
+    base: &Path,
+    handle: ArchiveHandle,
+    seq: u32,
+    keys: Vec<PathKey>,
+    max_bytes: u64,
+) -> Result<Background> {
+    let selected = select_mochi(&archives, handle, seq, &keys, max_bytes)?;
+    Background::begin(base, &selected, move |destination, ctx| {
+        extract_mochi(&archives, handle, seq, &keys, destination, ctx)
+    })
+}
+
+/// [`begin_mochi`] for an open foreign archive.
+pub fn begin_foreign(
+    foreign: Arc<Foreign>,
+    base: &Path,
+    handle: ArchiveHandle,
+    keys: Vec<PathKey>,
+    max_bytes: u64,
+) -> Result<Background> {
+    let selected = select_foreign(&foreign, handle, &keys, max_bytes)?;
+    Background::begin(base, &selected, move |destination, ctx| {
+        extract_foreign(&foreign, handle, &keys, destination, ctx)
     })
 }
 
@@ -827,9 +1188,107 @@ impl Drop for Busy {
     }
 }
 
-/// Start the native drag from `window`. Linux needs the window's GTK
-/// application window; Windows takes the window handle.
-#[cfg(target_os = "linux")]
+/// The background extraction as the drag source sees it.
+#[cfg(windows)]
+struct Dragged(Background);
+
+#[cfg(windows)]
+impl mochi_dragsource::Payload for Dragged {
+    fn state(&self) -> mochi_dragsource::State {
+        match self.0.stand() {
+            Stand::Working => mochi_dragsource::State::Working,
+            Stand::Ready => mochi_dragsource::State::Ready,
+            Stand::Failed => mochi_dragsource::State::Failed,
+        }
+    }
+    fn progress(&self) -> (u64, u64) {
+        self.0.progress()
+    }
+    fn cancel(&self) {
+        self.0.cancel();
+    }
+}
+
+/// A line the interface gave for the progress window, made harmless: short,
+/// one line. The window shows it as plain text.
+#[cfg(windows)]
+fn plain(words: &str) -> String {
+    words
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_WORDS)
+        .collect()
+}
+
+/// On the main thread: the whole drag, from the first move to the drop. A
+/// folder that was dropped on is left to the sweep: the file manager may still
+/// be copying from it. Any other end deletes it.
+#[cfg(windows)]
+fn drag_on_main(work: Background, words: mochi_dragsource::Words) -> Result<()> {
+    let picture = tauri::include_image!("icons/32x32.png");
+    let paths = work.paths().to_vec();
+    let dragged = std::rc::Rc::new(Dragged(work));
+    let ended = mochi_dragsource::drag(
+        paths,
+        std::rc::Rc::clone(&dragged) as std::rc::Rc<dyn mochi_dragsource::Payload>,
+        words,
+        Some(mochi_dragsource::Picture {
+            rgba: picture.rgba(),
+            width: picture.width(),
+            height: picture.height(),
+        }),
+    );
+    let failure = dragged.0.failure();
+    if matches!(ended, Ok(mochi_dragsource::Outcome::Dropped)) {
+        dragged.0.keep();
+    }
+    // Deleting a large folder takes a moment; not on the main thread. (The
+    // drag source has let go of its share by now.)
+    if let Ok(Dragged(work)) = std::rc::Rc::try_unwrap(dragged) {
+        std::thread::spawn(move || drop(work));
+    }
+    if let Some(e) = failure {
+        return Err(e);
+    }
+    ended.map(|_| ()).map_err(|e| {
+        MochiError::new(
+            ErrorCode::IoError,
+            format!("the system could not start the drag: {e}"),
+        )
+    })
+}
+
+/// Hand the drag to the main thread and wait until it has ended.
+#[cfg(windows)]
+fn start(
+    window: &WebviewWindow,
+    work: Background,
+    words: mochi_dragsource::Words,
+    busy: Busy,
+) -> Result<()> {
+    let (tx, rx) = mpsc::channel::<Result<()>>();
+    window
+        .run_on_main_thread(move || {
+            let _busy = busy;
+            let _ = tx.send(drag_on_main(work, words));
+        })
+        .map_err(|_| {
+            MochiError::new(
+                ErrorCode::IoError,
+                "the window is closing; nothing was dragged",
+            )
+        })?;
+    rx.recv().unwrap_or_else(|_| {
+        Err(MochiError::new(
+            ErrorCode::IoError,
+            "the window closed before the drag started",
+        ))
+    })
+}
+
+/// Start the native drag from `window`. GTK needs the window's
+/// application window.
+#[cfg(not(windows))]
 fn start_native(
     window: &WebviewWindow,
     item: drag::DragItem,
@@ -842,18 +1301,9 @@ fn start_native(
     drag::start_drag(&gtk, item, image, on_end, drag::Options::default())
 }
 
-#[cfg(not(target_os = "linux"))]
-fn start_native(
-    window: &WebviewWindow,
-    item: drag::DragItem,
-    image: drag::Image,
-    on_end: impl Fn(drag::DragResult, drag::CursorPosition) + Send + 'static,
-) -> drag::Result<()> {
-    drag::start_drag(window, item, image, on_end, drag::Options::default())
-}
-
 /// On the main thread: start the drag with the prepared items. A drag that
 /// ends without a drop deletes its folder; one that fails to start does too.
+#[cfg(not(windows))]
 fn drag_on_main(window: &WebviewWindow, mut prepared: Prepared) -> Result<()> {
     let root = prepared.root().to_path_buf();
     let item = drag::DragItem::Files(prepared.items().to_vec());
@@ -885,8 +1335,8 @@ fn drag_on_main(window: &WebviewWindow, mut prepared: Prepared) -> Result<()> {
 }
 
 /// Hand `prepared` to the main thread and wait until the drag has started or
-/// failed. On Windows the system runs the whole drag inside the call, so a
-/// call still running after [`START_WAIT`] means it started.
+/// failed. A call still running after [`START_WAIT`] means it started.
+#[cfg(not(windows))]
 fn start(window: &WebviewWindow, prepared: Prepared, busy: Busy) -> Result<()> {
     let (tx, rx) = mpsc::channel::<Result<()>>();
     let on_main = window.clone();
@@ -935,8 +1385,11 @@ fn cache_dir(window: &WebviewWindow) -> std::result::Result<PathBuf, IpcError> {
 
 /// Drag entries of snapshot `seq` of an open MOCHI archive out to the
 /// operating system's file manager: extract them to a fresh temporary folder
-/// that Rust makes (the webview names no path), then start the native drag
-/// of the top-level items. Returns once the drag has started or failed.
+/// that Rust makes (the webview names no path) and run the native drag of the
+/// top-level items. On Windows the drag starts first and the command returns
+/// when it has ended; on Linux the extraction comes first and the command
+/// returns once the drag has started. `title` and `line` are the words of the
+/// progress window Windows shows when a drop has to wait.
 ///
 /// Errors: `INVALID_ARGUMENT` (no keys, too many, a bad key, an archive that
 /// is not open), `LIMIT_EXCEEDED` (more than 8 GiB declared, or a drag
@@ -949,6 +1402,8 @@ pub async fn drag_out(
     handle: ArchiveHandle,
     seq: u32,
     keys: Vec<PathKey>,
+    title: String,
+    line: String,
     archives: State<'_, Arc<Archives>>,
 ) -> std::result::Result<(), IpcError> {
     let archives = Arc::clone(&archives);
@@ -956,8 +1411,21 @@ pub async fn drag_out(
     blocking(move || {
         let busy = Busy::take()?;
         let base = ensure_base(&cache)?;
-        let prepared = prepare_mochi(&archives, &base, handle, seq, &keys, MAX_BYTES)?;
-        start(&window, prepared, busy)
+        #[cfg(windows)]
+        {
+            let words = mochi_dragsource::Words {
+                title: plain(&title),
+                line: plain(&line),
+            };
+            let work = begin_mochi(archives, &base, handle, seq, keys, MAX_BYTES)?;
+            start(&window, work, words, busy)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (title, line);
+            let prepared = prepare_mochi(&archives, &base, handle, seq, &keys, MAX_BYTES)?;
+            start(&window, prepared, busy)
+        }
     })
     .await
 }
@@ -968,6 +1436,8 @@ pub async fn drag_out_foreign(
     window: WebviewWindow,
     handle: ArchiveHandle,
     keys: Vec<PathKey>,
+    title: String,
+    line: String,
     foreign: State<'_, Arc<Foreign>>,
 ) -> std::result::Result<(), IpcError> {
     let foreign = Arc::clone(&foreign);
@@ -975,8 +1445,21 @@ pub async fn drag_out_foreign(
     blocking(move || {
         let busy = Busy::take()?;
         let base = ensure_base(&cache)?;
-        let prepared = prepare_foreign(&foreign, &base, handle, &keys, MAX_BYTES)?;
-        start(&window, prepared, busy)
+        #[cfg(windows)]
+        {
+            let words = mochi_dragsource::Words {
+                title: plain(&title),
+                line: plain(&line),
+            };
+            let work = begin_foreign(foreign, &base, handle, keys, MAX_BYTES)?;
+            start(&window, work, words, busy)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (title, line);
+            let prepared = prepare_foreign(&foreign, &base, handle, &keys, MAX_BYTES)?;
+            start(&window, prepared, busy)
+        }
     })
     .await
 }
@@ -1530,22 +2013,173 @@ mod tests {
 
     #[test]
     fn duplicate_names_keep_their_extension_and_folders_are_not_split() {
-        let tmp = tempfile::tempdir().unwrap();
-        std::fs::write(tmp.path().join("a.tar.gz"), b"").unwrap();
-        std::fs::write(tmp.path().join(".rc"), b"").unwrap();
-        std::fs::create_dir(tmp.path().join("v1.2")).unwrap();
-        let name = |n: &str, d: bool| {
-            unique_in(tmp.path(), OsStr::new(n), d)
-                .unwrap()
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned()
+        let tops: Vec<(ArchivePath, bool)> = [
+            ("1/.rc", false),
+            ("1/a.tar.gz", false),
+            ("1/v1.2", true),
+            ("2/.rc", false),
+            ("2/a.tar.gz", false),
+            ("2/fresh.txt", false),
+            ("2/v1.2", true),
+            ("3/a.tar.gz", false),
+            ("3/FRESH.txt", false),
+        ]
+        .iter()
+        .map(|(p, d)| (apath(p), *d))
+        .collect();
+        let names: Vec<String> = names_side_by_side(&tops)
+            .unwrap()
+            .iter()
+            .map(|n| n.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ".rc",
+                "a.tar.gz",
+                "v1.2",
+                ".rc (2)",
+                "a.tar (2).gz",
+                "fresh.txt",
+                "v1.2 (2)",
+                "a.tar (3).gz",
+                if cfg!(windows) {
+                    "FRESH (2).txt"
+                } else {
+                    "FRESH.txt"
+                },
+            ]
+        );
+    }
+
+    // ---- extraction behind a drag that has already started ----
+
+    fn until_done(work: &Background) -> Stand {
+        let began = std::time::Instant::now();
+        while work.stand() == Stand::Working {
+            assert!(began.elapsed() < Duration::from_secs(60), "still working");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        work.stand()
+    }
+
+    fn until_empty(base: &Path) {
+        let began = std::time::Instant::now();
+        while std::fs::read_dir(base).unwrap().count() != 0 {
+            assert!(began.elapsed() < Duration::from_secs(60), "folder left");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn one_file(bytes: u64) -> Selected {
+        Selected {
+            tops: vec![(apath("big.bin"), false)],
+            bytes,
+        }
+    }
+
+    #[test]
+    fn a_background_drag_names_its_files_first_and_then_has_them() {
+        let f = fx();
+        let archives = Arc::new(f.archives);
+        let work = begin_mochi(
+            Arc::clone(&archives),
+            &f.base,
+            f.handle,
+            0,
+            keys(&["docs/a.txt", "docs/deep", "other/a.txt"]),
+            MAX_BYTES,
+        )
+        .unwrap();
+        let paths = work.paths().to_vec();
+        assert_eq!(until_done(&work), Stand::Ready);
+        assert!(work.failure().is_none());
+        let names: Vec<_> = paths
+            .iter()
+            .map(|p| p.file_name().unwrap().to_str().unwrap())
+            .collect();
+        assert_eq!(names, ["a.txt", "deep", "a (2).txt"]);
+        assert_eq!(std::fs::read(&paths[0]).unwrap(), b"alpha");
+        assert_eq!(std::fs::read(paths[1].join("b.txt")).unwrap(), b"bravo");
+        assert_eq!(std::fs::read(&paths[2]).unwrap(), b"other alpha");
+        // Dropped on: the folder stays for the program that copies from it.
+        work.keep();
+        drop(work);
+        assert!(paths[0].exists());
+    }
+
+    #[test]
+    fn a_background_drag_refuses_bad_selections_at_once() {
+        let f = fx();
+        let archives = Arc::new(f.archives);
+        let begin = |names: &[&str], max| {
+            begin_mochi(
+                Arc::clone(&archives),
+                &f.base,
+                f.handle,
+                0,
+                keys(names),
+                max,
+            )
+            .unwrap_err()
+            .code
         };
-        assert_eq!(name("a.tar.gz", false), "a.tar (2).gz");
-        assert_eq!(name(".rc", false), ".rc (2)");
-        assert_eq!(name("v1.2", true), "v1.2 (2)");
-        assert_eq!(name("fresh.txt", false), "fresh.txt");
+        assert_eq!(begin(&["missing"], MAX_BYTES), ErrorCode::InvalidArgument);
+        assert_eq!(begin(&["top.txt"], 2), ErrorCode::LimitExceeded);
+        assert_eq!(std::fs::read_dir(&f.base).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_drag_that_ends_without_a_drop_stops_the_extraction_and_leaves_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = ensure_base(tmp.path()).unwrap();
+        let (started, has_started) = mpsc::channel();
+        let (stopped, has_stopped) = mpsc::channel();
+        let work = Background::begin(&base, &one_file(10), move |to, ctx| {
+            std::fs::write(to.get().unwrap().join("big.bin"), b"half").unwrap();
+            ctx.report("restore", 0, Some(1));
+            started.send(()).unwrap();
+            while !ctx.cancel.is_cancelled() {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            stopped.send(()).unwrap();
+            ctx.cancel.check()
+        })
+        .unwrap();
+        has_started.recv().unwrap();
+        assert_eq!(work.stand(), Stand::Working);
+        // One big file moves in bytes, not from 0 to 1 entry.
+        assert_eq!(work.progress(), (4, 10));
+        assert!(!work.paths()[0].exists(), "nothing unfinished is offered");
+        drop(work);
+        has_stopped.recv().unwrap();
+        until_empty(&base);
+    }
+
+    #[test]
+    fn a_background_extraction_that_fails_or_panics_says_so_and_leaves_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let base = ensure_base(tmp.path()).unwrap();
+        let work = Background::begin(&base, &one_file(1), |_, _| Err(invalid("boom"))).unwrap();
+        assert_eq!(until_done(&work), Stand::Failed);
+        assert_eq!(work.failure().unwrap().message, "boom");
+        until_empty(&base);
+        let work = Background::begin(&base, &one_file(1), |_, _| panic!("oops")).unwrap();
+        assert_eq!(until_done(&work), Stand::Failed);
+        assert_eq!(work.failure().unwrap().code, ErrorCode::IoError);
+        until_empty(&base);
+        // Cancelled by the user: an end, not an error to show.
+        let work = Background::begin(&base, &one_file(1), |_, ctx| {
+            while !ctx.cancel.is_cancelled() {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            ctx.cancel.check()
+        })
+        .unwrap();
+        work.cancel();
+        assert_eq!(until_done(&work), Stand::Failed);
+        assert!(work.failure().is_none());
+        until_empty(&base);
     }
 
     // ---- foreign archives, through the real helper ----

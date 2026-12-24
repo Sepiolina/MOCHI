@@ -10,7 +10,7 @@ export function rowHandlers<T extends { key: string | null }>(
   index: number,
   open: () => void,
   drag: DragOut<T>,
-  /** Enter opens the row (a folder); otherwise Enter, like Space, selects it. */
+  /** Enter opens the row (a folder, or a file to preview); otherwise Enter, like Space, selects it. */
   opensOnEnter: boolean,
 ) {
   return {

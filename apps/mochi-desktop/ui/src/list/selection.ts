@@ -130,6 +130,9 @@ export function pressIntent(press: {
   return press.row.selected || press.row.onItem ? "dragOut" : "marquee";
 }
 
+/** A click with no key held, for selecting a row from code (`Selection.click`). */
+export const PLAIN_CLICK = { ctrlKey: false, metaKey: false, shiftKey: false } as const;
+
 export interface Selection<T extends Keyed> {
   /** The selected rows, in the order they were selected. */
   rows: readonly T[];

@@ -4,7 +4,7 @@ export const help = {
   "help.heading": "Help",
   "help.toolbar": "Help",
   "help.keys":
-    "In the list, the arrow keys move between entries, Page Up, Page Down, Home and End jump, Space selects, and Enter opens a folder.",
+    "In the list, the arrow keys move between entries, Page Up, Page Down, Home and End jump, Space selects, and Enter or a double click opens a folder or previews a file.",
   "help.shortcuts":
     "Ctrl+O opens an archive, Ctrl+F searches its names, Ctrl+A selects the folder, Escape selects nothing, Backspace goes up, Alt+Left and Alt+Right go back and forward through the folders you opened, and Delete removes the selection. Ctrl or Shift with a click selects more than one entry. Drag entries out of the list into a folder to extract them; drop files on the window to add them. Ctrl+Shift+F finds names inside many archives under folders you choose. Ctrl+N starts a new archive, Ctrl+E extracts, Alt+Enter shows or hides details, and F1 opens this Help; these and the other actions are also in the More menu.",
   "help.userGuide": "User guide (command line)",

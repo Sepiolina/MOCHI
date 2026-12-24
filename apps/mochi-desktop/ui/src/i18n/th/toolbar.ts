@@ -27,6 +27,7 @@ export const toolbar = {
   "avail.noArchive": "เปิดไฟล์บีบอัดก่อน",
   "avail.locked": "กรอกวลีรหัสผ่านของไฟล์บีบอัดก่อน",
   "avail.noSelection": "เลือกรายการก่อน",
+  "avail.notOneFile": "เลือกไฟล์หนึ่งไฟล์ก่อน",
   "avail.emptyList": "ไม่มีรายการให้เลือก",
   "avail.busy": "รอให้งานปัจจุบันเสร็จก่อน",
   "avail.notEncrypted": "เฉพาะไฟล์บีบอัด MOCHI ที่เข้ารหัสเท่านั้นที่มีวลีรหัสผ่าน",

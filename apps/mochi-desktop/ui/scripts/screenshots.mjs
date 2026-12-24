@@ -2,7 +2,7 @@
 // layout without the desktop shell. Not a test: nothing here asserts behaviour.
 //
 //   pnpm exec vite --port 5179 --strictPort &
-//   node scripts/screenshots.mjs <out-dir> [url]
+//   node scripts/screenshots.mjs <out-dir> [url] [light|dark]
 //
 // Needs playwright-core and a Chromium (PLAYWRIGHT_CORE, CHROMIUM below). The fake
 // archive lists a hostile name; the page must still have no <img> and no sideways scroll.
@@ -14,6 +14,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_CORE ?? "/opt/node-tools/nod
 
 const out = process.argv[2] ?? "screenshots";
 const url = process.argv[3] ?? "http://localhost:5179/";
+const colorScheme = process.argv[4] === "dark" ? "dark" : "light";
 mkdirSync(out, { recursive: true });
 
 /** The stub, as a string so it runs in the page before the app does. */
@@ -63,6 +64,20 @@ const stub = () => {
           return { total: pool.length, offset: args.offset, entries: pool.slice(args.offset, args.offset + args.limit) };
         }
         case "entry_details": return { key: args.key, path: { text: HOSTILE, verbatim: true }, kind: "file", size: "1536", content_hash: "d".repeat(64), file_version_id: "e".repeat(64), attributes: { state: "recorded", posix: { mode: 0o644, uid: 1000, gid: 1000 }, windows: null, mtime: "2026-10-12T10:00:00Z" } };
+        case "preview_entry": {
+          const file = new TextDecoder().decode(new Uint8Array(args.key.match(/../g).map((h) => parseInt(h, 16))));
+          if (file.endsWith(".txt")) return { kind: "text", text: `Packing list\n${HOSTILE}\n\n` + Array.from({ length: 40 }, (_, i) => `${i + 1}. Item ${i + 1}`).join("\n"), truncated: false, lossy: false };
+          if (!file.endsWith(".png")) return { kind: "unsupported" };
+          const c = Object.assign(document.createElement("canvas"), { width: 960, height: 600 });
+          const g = c.getContext("2d");
+          const sky = g.createLinearGradient(0, 0, 0, 600);
+          sky.addColorStop(0, "#f6b48f"); sky.addColorStop(1, "#6d8fc7");
+          g.fillStyle = sky; g.fillRect(0, 0, 960, 600);
+          g.fillStyle = "#fff3d6"; g.beginPath(); g.arc(700, 190, 60, 0, 7); g.fill();
+          g.fillStyle = "#3d5a50"; g.beginPath(); g.moveTo(0, 600); g.lineTo(280, 260); g.lineTo(520, 600); g.fill();
+          g.fillStyle = "#2c443c"; g.beginPath(); g.moveTo(330, 600); g.lineTo(640, 330); g.lineTo(960, 600); g.fill();
+          return { kind: "image", mime: "image/png", width: 960, height: 600, data: c.toDataURL("image/png").split(",")[1] };
+        }
         case "open_foreign_archive": return foreign;
         case "foreign_children": return { total: frows.length, offset: args.offset, entries: frows.slice(args.offset, args.offset + args.limit) };
         case "close_archive": case "close_foreign_archive": return true;
@@ -76,7 +91,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM ?? 
 const sizes = [[1100, 720], [760, 600]];
 const report = [];
 for (const [w, h] of sizes) {
-  const page = await browser.newPage({ viewport: { width: w, height: h } });
+  const page = await browser.newPage({ viewport: { width: w, height: h }, colorScheme });
   page.on("pageerror", (e) => report.push(`pageerror ${w}x${h}: ${e.message}`));
   await page.addInitScript(stub);
   const shot = async (name) => {
@@ -88,6 +103,11 @@ for (const [w, h] of sizes) {
       bodyScroll: document.documentElement.scrollHeight > document.documentElement.clientHeight,
     }));
     report.push(`${name} ${w}x${h}: ${JSON.stringify(facts)}`);
+  };
+  /** The rarer actions sit in More. */
+  const menu = async (id) => {
+    if (!(await page.isVisible(`[data-testid="${id}"]`))) await page.click('[data-testid="toolbar-more"]');
+    await page.click(`[data-testid="${id}"]`, { timeout: 5000 });
   };
   await page.goto(url);
   await page.waitForSelector('[data-testid="start-screen"]');
@@ -101,24 +121,28 @@ for (const [w, h] of sizes) {
   await page.click('[data-testid="entry"] >> nth=3');
   await page.waitForSelector('[data-testid="details"]', { state: "attached" });
   await shot("4-selected");
-  await page.click('[data-testid="toolbar-info"]');
-  await page.click('[data-testid="toggle-folders"]');
+  for (const [i, name] of [[5, "image"], [4, "text"], [6, "none"]]) {
+    await page.dblclick(`[data-testid="entry"] >> nth=${i + 1}`);
+    await page.waitForSelector(name === "none" ? '[data-testid="preview-none"]' : `[data-testid="preview-${name}"]`);
+    await page.waitForTimeout(400); // the window's opening animation
+    await shot(`4-preview-${name}`);
+    await page.keyboard.press("Escape");
+  }
+  await menu("toolbar-info");
+  await menu("toggle-folders");
   await shot("5-info-folders");
-  await page.click('[data-testid="toolbar-info"]');
-  await page.click('[data-testid="toggle-folders"]');
-  await page.click('[data-testid="toggle-versions"]');
+  await menu("toolbar-info");
+  await menu("toggle-folders");
+  await menu("toggle-versions");
   await shot("6-versions");
   await page.keyboard.press("Escape");
   await page.click('[data-testid="add-to-archive"]');
   await page.waitForSelector('[data-testid="write-panel"]');
   await shot("7-add-panel");
   await page.click('[data-testid="write-close"]');
-  await page.click('[data-testid="toolbar-help"]');
+  await menu("toolbar-help");
   await shot("8-help");
-  await page.click('[data-testid="toolbar-help"]');
-  await page.click('[data-testid="search-archive"]');
-  await shot("8b-advanced");
-  await page.evaluate(() => { document.querySelector('[data-testid="advanced"]').open = false; });
+  await page.keyboard.press("Escape");
   await page.click('[data-testid="close-archive"]');
   await page.click('[data-testid="toolbar-more"]');
   await page.click('[data-testid="menu-foreign"]');
@@ -126,7 +150,7 @@ for (const [w, h] of sizes) {
   await shot("9-foreign");
   await page.click('[data-testid="foreign-entry"] >> nth=4');
   await shot("10-foreign-selected");
-  await page.click('[data-testid="toolbar-info"]');
+  await menu("toolbar-info");
   await shot("11-foreign-info");
   await page.close();
 }

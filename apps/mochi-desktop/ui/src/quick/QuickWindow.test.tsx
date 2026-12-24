@@ -7,7 +7,10 @@ import type { Channel } from "@tauri-apps/api/core";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
+import type { CommitView } from "../ipc/generated/CommitView";
+import type { ExtractPlan } from "../ipc/generated/ExtractPlan";
 import { resetQuickForTests, type QuickEvent } from "../ipc/quick";
+import type { ExtractFormStart } from "./ExtractForm";
 import { QuickWindow } from "./QuickWindow";
 
 type Internals = { runCallback: (id: number, data: unknown) => void };
@@ -634,7 +637,7 @@ test("'Open the folder when done' shows the saved choice, is sent to Rust when c
   b.send({ event: "started", action: "extract_here", subject: name("a.mochi"), items: 1, open_folder: true });
   b.send(extracted({ action: "extract_here", movable: false }));
   expect(await screen.findByTestId("quick-opened")).toHaveTextContent("opened in the file manager");
-  // Extract here wrote into the archive's own folder: nothing to rename or move.
+  // An archive of one folder went next to the archive: nothing to rename or move.
   expect(screen.queryByTestId("quick-rename")).toBeNull();
 });
 
@@ -689,4 +692,106 @@ test("the new folder is renamed by name only, a refusal is shown, and Move to…
     ["quick_move_folder", undefined],
   ]);
   expect(Object.keys(sent[2]?.args ?? {})).toEqual(["text"]);
+});
+
+// Owner request 2026-12-23: "Extract Files..." asks in this small window, not in the full program.
+const version = (seq: number, expired = false): CommitView => ({
+  seq,
+  commit_id: `c${seq}`,
+  time: null,
+  checkpoint: false,
+  retained: !expired,
+  expired,
+  holds: [],
+});
+const extractPrompt = (over: Partial<ExtractFormStart> = {}): ExtractFormStart => ({
+  event: "extract_prompt",
+  subject: name("photos.mochi"),
+  folder: "/home/me/stuff",
+  format: null,
+  entries: null,
+  versions: [version(0, true), version(1), version(2)],
+  open_folder: true,
+  ...over,
+});
+const plan = (over: Partial<ExtractPlan> = {}): ExtractPlan => ({
+  destination: "/home/me/stuff",
+  entries: 2,
+  existing: [],
+  existing_total: 0,
+  merged_folders: 0,
+  conflicts: [],
+  conflicts_total: 0,
+  case_insensitive: false,
+  ...over,
+});
+const form = (planned = plan()) =>
+  backend((cmd, args) => {
+    if (cmd === "quick_extract_preview")
+      return { state: "ready", target: `${String(args.folder)}/photos`, creates: true, taken: null };
+    if (cmd === "quick_extract_browse") return "/data/other";
+    return cmd === "quick_extract_plan" ? planned : null;
+  });
+const args = (b: ReturnType<typeof backend>, cmd: string) => b.calls.filter((c) => c.cmd === cmd).map((c) => c.args);
+
+test("Extract Files... starts at the archive's folder and extracts only when told", async () => {
+  const b = form();
+  render(<QuickWindow />);
+  b.send(extractPrompt());
+  expect(await screen.findByTestId("quick-title")).toHaveTextContent(/^Extract photos\.mochi$/);
+  expect(screen.getByTestId("quick-extract-folder")).toHaveValue("/home/me/stuff");
+  expect(screen.getByTestId("quick-extract-new-folder")).toBeChecked();
+  // A new folder has nothing in it, so there is nothing to choose about files in the way.
+  expect(screen.queryByTestId("quick-extract-existing")).toBeNull();
+  await waitFor(() => expect(screen.getByTestId("quick-extract-ok")).toBeEnabled());
+  expect(args(b, "quick_extract_plan")).toEqual([]);
+  // An expired version is not offered; an older one is.
+  expect(within(screen.getByTestId("quick-extract-version")).getAllByRole("option")).toHaveLength(2);
+  await userEvent.selectOptions(screen.getByTestId("quick-extract-version"), "1");
+  await userEvent.click(screen.getByTestId("quick-extract-browse"));
+  await waitFor(() => expect(screen.getByTestId("quick-extract-folder")).toHaveValue("/data/other"));
+  await waitFor(() => expect(screen.getByTestId("quick-extract-ok")).toBeEnabled());
+  await userEvent.click(screen.getByTestId("quick-extract-ok"));
+  await waitFor(() => expect(args(b, "quick_extract_start")).toEqual([{ choice: "add_new" }]));
+  expect(args(b, "quick_extract_plan")).toEqual([{ request: { folder: "/data/other", new_folder: true, seq: 1 } }]);
+});
+
+test("Extract Files... asks about files in the way here, unless the form already said", async () => {
+  const b = form(plan({ existing: [name("a.txt")], existing_total: 1 }));
+  render(<QuickWindow />);
+  b.send(extractPrompt({ format: "ZIP", entries: 2, versions: [] }));
+  expect(await screen.findByTestId("quick-extract-what")).toHaveTextContent("ZIP · 2 items");
+  expect(screen.queryByTestId("quick-extract-version")).toBeNull();
+  await userEvent.click(screen.getByTestId("quick-extract-new-folder"));
+  await waitFor(() => expect(screen.getByTestId("quick-extract-ok")).toBeEnabled());
+  await userEvent.click(screen.getByTestId("quick-extract-ok"));
+  expect(await screen.findByTestId("extract-choices")).toBeVisible();
+  expect(args(b, "quick_extract_start")).toEqual([]);
+  await userEvent.click(screen.getByTestId("extract-change-folder"));
+  await userEvent.selectOptions(await screen.findByTestId("quick-extract-existing"), "replace");
+  await waitFor(() => expect(screen.getByTestId("quick-extract-ok")).toBeEnabled());
+  await userEvent.click(screen.getByTestId("quick-extract-ok"));
+  await waitFor(() => expect(args(b, "quick_extract_start")).toEqual([{ choice: "replace" }]));
+});
+
+test("a folder that will not do keeps Extract off, and a refusal keeps the form", async () => {
+  const b = backend((cmd, a) => {
+    if (cmd === "quick_extract_plan") throw { code: "IO_ERROR", message: "read-only" };
+    if (cmd !== "quick_extract_preview") return null;
+    return a.folder === "/home/me/stuff"
+      ? { state: "ready", target: "/home/me/stuff/a", creates: true, taken: null }
+      : { state: "invalid", reason: "Type a whole path." };
+  });
+  render(<QuickWindow />);
+  b.send(extractPrompt());
+  const folder = await screen.findByTestId("quick-extract-folder");
+  await waitFor(() => expect(screen.getByTestId("quick-extract-ok")).toBeEnabled());
+  await userEvent.click(screen.getByTestId("quick-extract-ok"));
+  expect(await screen.findByTestId("quick-extract-error")).toBeVisible();
+  await userEvent.clear(folder);
+  await userEvent.type(folder, "x");
+  await waitFor(() => expect(screen.getByTestId("quick-extract-preview")).toHaveTextContent("Type a whole path."));
+  expect(screen.getByTestId("quick-extract-ok")).toBeDisabled();
+  await userEvent.click(screen.getByTestId("quick-extract-cancel"));
+  expect(b.calls.map((c) => c.cmd)).toContain("quick_close");
 });

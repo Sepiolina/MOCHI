@@ -26,9 +26,12 @@ command is `verify`; this guide documents the command line.
 
 On Windows, right-clicking a file or folder offers a **MOCHI** submenu (under "Show more
 options" on Windows 11). On an archive (`.mochi`, ZIP, 7z, RAR, tar, tar.gz, tar.zst or gz) it starts
-with "Open with MOCHI", "Extract Files...", which opens the archive and asks which folder to extract into, and
-"Extract Here", which extracts into the folder the archive is in, at once and in a small window;
-Extract to "<name>\" extracts into a new folder named after the archive. With several archives selected,
+with "Open with MOCHI", "Extract Files...", which asks in a small window where and how to extract
+(it starts at the folder the archive is in), and
+"Extract Here", which extracts into the folder the archive is in, at once and in a small window
+(an archive with several files or folders at its top level gets a new folder named after it, so they are not scattered);
+Extract to "<name>\" extracts into a new folder named after the archive. If the archive holds only a folder of
+that same name, the folder is not made twice, one inside the other. With several archives selected,
 "Extract Here" extracts each of them, and "Extract each archive to separate folder" gives each its own new folder. An encrypted archive asks for its password. On a `.mochi` file it has "Open with MOCHI" and
 "Extract to a new folder"; on any file or folder, "Add to archive" and "Add to
 archive...". "Extract Here", "Extract to a new folder" and "Add to archive" work at once in
@@ -37,7 +40,7 @@ one stops only its job) and never overwrite: if a name in the way exists, nothin
 extract plan opens in the main window; a new archive is named for the item (or the folder)
 and gets a number if the name is taken. When an extraction is done, the folder it went into
 opens in a new file-manager window; untick **Open the folder when done** in that small window
-to stop this (the choice is remembered). After "Extract to a new folder", type a new name and
+to stop this (the choice is remembered). After an extraction into a new folder of its own, type a new name and
 press **Rename**, or press **Move to…** to put the folder somewhere else on the same drive; a
 name that already exists is refused, never replaced. In the main window, **Extract to…** starts
 on the Desktop (in **Settings → Extraction** you can make it start in the folder used last, or in

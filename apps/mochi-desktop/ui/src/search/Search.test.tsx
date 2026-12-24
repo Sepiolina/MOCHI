@@ -279,11 +279,12 @@ test("dragging a row out asks Rust to drag the selection (or the row), naming no
   };
   drag(nameOf(rows[2] as HTMLElement));
   await waitFor(() => expect(b.calls.filter((c) => c.cmd === "drag_out")).toHaveLength(1));
-  expect(b.calls.find((c) => c.cmd === "drag_out")?.args).toEqual({ handle: 3, seq: 0, keys: [hex("song.mp3"), hex("track.flac")] });
+  const words = { title: "Extracting", line: "The files go to the place you dropped them once they are extracted." };
+  expect(b.calls.find((c) => c.cmd === "drag_out")?.args).toEqual({ handle: 3, seq: 0, keys: [hex("song.mp3"), hex("track.flac")], ...words });
   // A row outside the selection drags alone.
   drag(nameOf(rows[3] as HTMLElement));
   await waitFor(() => expect(b.calls.filter((c) => c.cmd === "drag_out")).toHaveLength(2));
-  expect(b.calls.filter((c) => c.cmd === "drag_out")[1]?.args).toEqual({ handle: 3, seq: 0, keys: [hex("notes.txt")] });
+  expect(b.calls.filter((c) => c.cmd === "drag_out")[1]?.args).toEqual({ handle: 3, seq: 0, keys: [hex("notes.txt")], ...words });
 });
 
 test("a foreign archive is searched in Rust, names only", async () => {

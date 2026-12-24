@@ -12,6 +12,7 @@ import { find } from "./th/find";
 import { foreign } from "./th/foreign";
 import { help } from "./th/help";
 import { info } from "./th/info";
+import { preview } from "./th/preview";
 import { quick } from "./th/quick";
 import { result } from "./th/result";
 import { scan } from "./th/scan";
@@ -34,6 +35,7 @@ export const th = {
   ...foreign,
   ...help,
   ...info,
+  ...preview,
   ...quick,
   ...result,
   ...scan,

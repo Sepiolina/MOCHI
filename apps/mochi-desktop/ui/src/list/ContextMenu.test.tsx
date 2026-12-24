@@ -146,7 +146,7 @@ test("a right-click on a row selects it and opens the menu with its items", asyn
   fireEvent.contextMenu(rows[1] as HTMLElement);
   const menu = await screen.findByRole("menu");
   // Windows 11's layout: Copy and Delete as icon buttons along the top, then the rest.
-  expect(itemNames()).toEqual(["Copy full names", "Delete", "Extract to...", "Add files...", "Select all"]);
+  expect(itemNames()).toEqual(["Copy full names", "Delete", "Preview", "Extract to...", "Add files...", "Select all"]);
   expect(screen.getByTestId("menu-copy-names")).toHaveTextContent("Copy");
   expect(screen.getByTestId("menu-copy-names").closest(".menu-strip")).toContainElement(screen.getByTestId("menu-delete"));
   expect(screen.getByTestId("menu-select-all")).toHaveAttribute("aria-keyshortcuts", "Control+A");
@@ -229,6 +229,8 @@ test("the keyboard opens the menu, arrows skip nothing enabled, Enter chooses", 
   await user.keyboard("{ArrowRight}");
   expect(screen.getByTestId("menu-delete")).toHaveFocus();
   await user.keyboard("{ArrowDown}");
+  expect(screen.getByTestId("menu-preview")).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
   expect(screen.getByTestId("menu-extract-to")).toHaveFocus();
   // Left and right move only across the strip along the top.
   await user.keyboard("{ArrowRight}");
@@ -282,6 +284,8 @@ test("dragging one of several selected rows carries every selected path", async 
     handle: 3,
     seq: 0,
     keys: [hex("albums"), hex("song.mp3"), hex("track.flac")],
+    title: "Extracting",
+    line: "The files go to the place you dropped them once they are extracted.",
   });
 });
 

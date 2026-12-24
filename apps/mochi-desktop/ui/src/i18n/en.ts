@@ -11,6 +11,7 @@ import { find } from "./en/find";
 import { foreign } from "./en/foreign";
 import { help } from "./en/help";
 import { info } from "./en/info";
+import { preview } from "./en/preview";
 import { quick } from "./en/quick";
 import { result } from "./en/result";
 import { scan } from "./en/scan";
@@ -33,6 +34,7 @@ export const en = {
   ...foreign,
   ...help,
   ...info,
+  ...preview,
   ...quick,
   ...result,
   ...scan,

@@ -107,6 +107,7 @@ let tauriDriver;
  */
 const TOOL_OF_SPEC = [
   [/check\.e2e\.js$/, "menu-repair"],
+  [/theme\.e2e\.js$/, "start-settings", "settings-tab-general"],
   [/crash\.e2e\.js$/, "start-settings", "settings-tab-privacy"],
   [/updates\.e2e\.js$/, "start-settings", "settings-tab-updates"],
 ];

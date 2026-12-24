@@ -547,37 +547,48 @@ const NEWER: UpdateCheckView = {
   },
 };
 
-test("the opted-in start-up check that finds a newer version says so in the status bar", async () => {
+test("the opted-in start-up check that finds a newer version alerts once, over the window", async () => {
+  window.localStorage.removeItem("mochi.updateAlerted");
   const user = userEvent.setup();
   backend({ update: NEWER });
-  render(<App />);
+  const { unmount } = render(<App />);
   await screen.findByTestId("start-screen");
-  const notice = await screen.findByTestId("update-notice");
-  expect(notice).toBeVisible();
-  expect(notice.closest(".statusbar")).not.toBeNull();
-  expect(notice).toHaveTextContent("MOCHI 0.2.0 is available.");
+  const alert = await screen.findByRole("alertdialog", { name: "MOCHI 0.2.0 is available" });
+  expect(alert).toBeVisible();
+  expect(alert.closest(".statusbar")).toBeNull();
   expect(screen.getByTestId("tool-sheet")).not.toBeVisible();
+  await waitFor(() => expect(document.activeElement).toBe(within(alert).getByTestId("update-alert-view")));
   // "View update" opens Settings on Updates, where the offer waits for a decision.
-  await user.click(within(notice).getByTestId("update-notice-view"));
+  await user.click(within(alert).getByTestId("update-alert-view"));
+  expect(screen.queryByTestId("update-alert")).toBeNull();
   expect(screen.getByTestId("tool-sheet")).toBeVisible();
   expect(screen.getByTestId("settings-panel-updates")).toBeVisible();
   expect(screen.getByTestId("settings-panel-general")).not.toBeVisible();
   expect(screen.getByTestId("update-dialog")).toBeVisible();
-  expect(screen.queryByTestId("update-notice")).toBeNull();
+  unmount();
+  // The next start finds the same version: no second alert, the offer is still in Settings.
+  clearMocks();
+  backend({ update: NEWER });
+  render(<App />);
+  await waitFor(() => expect(screen.getByTestId("update-status")).toHaveAttribute("data-state", "available"));
+  expect(screen.queryByTestId("update-alert")).toBeNull();
+  window.localStorage.removeItem("mochi.updateAlerted");
 });
 
-test("the update notice can be hidden, and an up-to-date start shows none", async () => {
+test("Not now closes the alert, and an up-to-date start shows none", async () => {
+  window.localStorage.removeItem("mochi.updateAlerted");
   const user = userEvent.setup();
   backend({ update: NEWER });
   const { unmount } = render(<App />);
-  await user.click(await screen.findByTestId("update-notice-dismiss"));
-  expect(screen.queryByTestId("update-notice")).toBeNull();
+  await user.click(await screen.findByTestId("update-alert-later"));
+  expect(screen.queryByTestId("update-alert")).toBeNull();
   expect(screen.getByTestId("tool-sheet")).not.toBeVisible();
   unmount();
+  window.localStorage.removeItem("mochi.updateAlerted");
   clearMocks();
   backend({ update: { result: "up_to_date", current_version: "0.1.0" } });
   render(<App />);
   await screen.findByTestId("start-screen");
   await waitFor(() => expect(screen.getByTestId("update-status")).toHaveAttribute("data-state", "up_to_date"));
-  expect(screen.queryByTestId("update-notice")).toBeNull();
+  expect(screen.queryByTestId("update-alert")).toBeNull();
 });

@@ -54,6 +54,8 @@ const ALLOWED_ROLES = new Set([
   "tablist",
   "tab",
   "tabpanel",
+  // The start-up update alert (update/Updates.tsx): modal, Tab stays inside, Escape is "Not now".
+  "alertdialog",
 ]);
 
 const FOCUSABLE = "button,a[href],input:not([type=hidden]),select,textarea,summary,[tabindex]";

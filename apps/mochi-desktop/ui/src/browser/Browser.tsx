@@ -49,6 +49,8 @@ import { Crumbs, NavButtons, UpRow } from "./FolderNav";
 import { Tree } from "./Tree";
 import { VirtualList } from "./VirtualList";
 import { folderKeys, useFolderPath } from "./useFolderPath";
+import { Preview } from "../preview/Preview";
+import { previewEntry } from "../ipc/preview";
 import { Checker } from "../check/Checker";
 import { EncryptionNotes, PassphraseForm } from "../crypt/PassphraseForm";
 import { Rekey } from "../crypt/Rekey";
@@ -56,7 +58,7 @@ import { hiddenWithKey, notSigned, visibleWithoutKey } from "../crypt/messages";
 import { useDragOut } from "../list/dragOut";
 import { copyNames, listMenuItems, useListMenu } from "../list/ContextMenu";
 import { ancestorsOf, splitPath } from "../list/keys";
-import { useSelection } from "../list/selection";
+import { PLAIN_CLICK, useSelection } from "../list/selection";
 import type { Selection } from "../list/selection";
 import { listKeys, rowHandlers } from "../list/rows";
 import { SearchBox } from "../search/SearchBox";
@@ -300,15 +302,13 @@ export function Browser({
     token: number;
     handle: number;
     defaultFolder?: boolean;
-    dialog?: boolean;
   } | null>(null);
   const [recents, setRecents] = useState<RecentView[]>([]);
   const [createRequest, setCreateRequest] = useState(0);
   const [removeRequest, setRemoveRequest] = useState(0);
   const [addRequest, setAddRequest] = useState(0);
   const [creating, setCreating] = useState(false);
-  // What to show once the passphrase opened the archive: the plan, or "Extract to...".
-  const [extractAfterUnlock, setExtractAfterUnlock] = useState<"plan" | "dialog" | null>(null);
+  const [extractAfterUnlock, setExtractAfterUnlock] = useState(false);
   // The window around the list (toolbar, panels that open and close).
   const [infoOpen, setInfoOpen] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(false);
@@ -469,7 +469,7 @@ export function Browser({
       if (outcome.status === "elsewhere") return;
       if (outcome.status === "needs_passphrase") {
         setWaiting({ pending: outcome.pending, fileName: outcome.file_name });
-        setExtractAfterUnlock(extract ? "plan" : null);
+        setExtractAfterUnlock(extract);
         return;
       }
       // A ZIP, 7z, RAR, or tar: the foreign browser shows it (read-only).
@@ -513,9 +513,8 @@ export function Browser({
     setWaiting(null);
     try {
       await show(archive);
-      if (extractAfterUnlock !== null) {
-        const how = extractAfterUnlock === "dialog" ? { dialog: true } : { defaultFolder: true };
-        setAutoExtract((a) => ({ token: (a?.token ?? 0) + 1, handle: archive.handle, ...how }));
+      if (extractAfterUnlock) {
+        setAutoExtract((a) => ({ token: (a?.token ?? 0) + 1, handle: archive.handle, defaultFolder: true }));
       }
     } catch (e) {
       setError(errorText(t("browser.openFailed"), e));
@@ -525,7 +524,7 @@ export function Browser({
   const giveUp = () => {
     if (waiting) void cancelUnlock(waiting.pending).catch(() => false);
     setWaiting(null);
-    setExtractAfterUnlock(null);
+    setExtractAfterUnlock(false);
   };
 
   /** A commit was published: show the archive as it now stands, at its head. */
@@ -583,13 +582,7 @@ export function Browser({
         else if (event.event === "opening_ended") setOpening(null);
         else if (event.event === "problem") setError(event.message);
         else if (event.event === "opened") void launchedRef.current?.(event.archive, event.extract);
-        // "Extract Files..." on a .mochi archive: ask where to, once it is on screen.
-        else if (event.event === "extract") {
-          if (event.foreign) return;
-          const { handle, choose } = event;
-          if (handle === null) setExtractAfterUnlock(choose ? "dialog" : "plan");
-          else setAutoExtract((a) => ({ token: (a?.token ?? 0) + 1, handle, dialog: choose }));
-        } else if (event.event === "find") {
+        else if (event.event === "find") {
           setMoreOpen(false);
           setTool("find");
           setFindLaunch((n) => n + 1);
@@ -600,7 +593,7 @@ export function Browser({
         // An Encrypted archive handed to this (new) window: ask for its passphrase here.
         else if (event.event === "needs_passphrase") {
           setWaiting({ pending: event.pending, fileName: event.file_name });
-          setExtractAfterUnlock(null);
+          setExtractAfterUnlock(false);
         }
         // Foreign archives are the foreign browser's to show.
       }),
@@ -682,7 +675,7 @@ export function Browser({
     setMoreOpen(false);
     setTool(id);
   };
-  // Settings opened on one section, from outside it (the update notice).
+  // Settings opened on one section, from outside it (the update alert).
   const [settingsRequest, setSettingsRequest] = useState<Shell["settingsRequest"]>(null);
   const openSettings = (tab: SettingsTab) => {
     setSettingsRequest((prev) => ({ token: (prev?.token ?? 0) + 1, tab }));
@@ -848,13 +841,18 @@ export function Browser({
       if (handle === null || seq === null || row.key === null) return null;
       const inSel = sel.rows.some((x) => x.key === row.key);
       const keys = inSel ? sel.rows.flatMap((x) => (x.key === null ? [] : [x.key])) : [row.key];
-      return dragOut(handle, seq, keys).catch((e: unknown) => setError(errorText(t("browser.dragFailed"), e)));
+      const words = { title: t("browser.dragTitle"), line: t("browser.dragLine") };
+      return dragOut(handle, seq, keys, words).catch((e: unknown) =>
+        setError(errorText(t("browser.dragFailed"), e)),
+      );
     };
   const folderDrag = useDragOut(dragFrom(folderSel));
   const hitDrag = useDragOut(dragFrom(hitSel));
 
   const viewingHead = open !== null && open.snapshot.seq === (open.archive.commits.at(-1)?.seq ?? -1);
   // Which actions are on, for the toolbar, the More menu, the list's menu, and the Delete key.
+  const pickedRows = searching ? hitSel.rows : folderSel.rows;
+  const onlyFile = pickedRows.length === 1 && pickedRows[0]?.kind === "file" ? pickedRows[0] : null;
   const avail = availableActions(
     {
       kind: foreignOpen ? "foreign" : open !== null ? "mochi" : "none",
@@ -862,7 +860,7 @@ export function Browser({
       encrypted: open?.archive.profile.encrypted ?? false,
       locked: waiting !== null,
     },
-    { selected: selected.length, total: searching ? hits.length : (total ?? 0) },
+    { selected: selected.length, total: searching ? hits.length : (total ?? 0), oneFile: onlyFile !== null },
   );
   const listKeyHandlers = {
     all: () => (searching ? hitSel.all(hits.length) : total !== null && folderSel.all(total)),
@@ -880,6 +878,14 @@ export function Browser({
     },
   };
 
+  // The file being looked at without extracting it (owner request 2026-12-23). It belongs to
+  // the version it was opened from, and goes with it.
+  const [previewing, setPreviewing] = useState<{ handle: number; seq: number; key: string; name: NameText } | null>(null);
+  const preview = (row: { key: string | null; name: NameText }) => {
+    if (handle === null || seq === null || row.key === null) return;
+    setPreviewing({ handle, seq, key: row.key, name: row.name });
+  };
+
   // The list's right-click menu. Names are the full in-archive paths, as text.
   const [extractToRequest, setExtractToRequest] = useState(0);
   const listMenu = useListMenu(
@@ -891,6 +897,9 @@ export function Browser({
           ? hitSel.rows.map((h) => h.path.text)
           : folderSel.rows.map((r) => [...path.map((c) => c.name.text), r.name.text].join("/"));
         copyNames(names).catch((e: unknown) => setError(errorText(t("browser.copyFailed"), e)));
+      },
+      preview: () => {
+        if (onlyFile !== null) preview(onlyFile);
       },
       extractTo: () => setExtractToRequest((n) => n + 1),
       add: () => setAddRequest((n) => n + 1),
@@ -1368,10 +1377,16 @@ export function Browser({
                                 row,
                                 index,
                                 () => {
-                                  if (row.kind === "directory") navigate([...path, { key: row.key, name: row.name }], true);
+                                  if (row.kind === "directory") {
+                                    navigate([...path, { key: row.key, name: row.name }], true);
+                                  } else {
+                                    // Alone in the selection, so that Extract to... in the preview means it.
+                                    folderSel.click(row, index, PLAIN_CLICK);
+                                    preview(row);
+                                  }
                                 },
                                 folderDrag,
-                                row.kind === "directory",
+                                true,
                               )}
                             >
                               <EntryCells
@@ -1518,6 +1533,22 @@ export function Browser({
             seq={open.snapshot.seq}
             keys={exportKeys}
             onClose={() => setExportKeys(null)}
+          />
+        )}
+        {previewing !== null && !foreignOpen && previewing.handle === handle && previewing.seq === seq && (
+          <Preview
+            key={previewing.key}
+            name={previewing.name}
+            load={() => previewEntry(previewing.handle, previewing.seq, previewing.key)}
+            onExtract={
+              avail.extractTo.enabled
+                ? () => {
+                    setPreviewing(null);
+                    setExtractToRequest((n) => n + 1);
+                  }
+                : undefined
+            }
+            onClose={() => setPreviewing(null)}
           />
         )}
         {archiveInfoOpen && open && !foreignOpen && (

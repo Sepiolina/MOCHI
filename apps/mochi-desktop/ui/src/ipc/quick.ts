@@ -1,23 +1,27 @@
 // The compact window of the shell's quick verbs (plan D6, owner decision
 // 2026-10-16). Rust runs the job and tells this window what happened; the
 // window sends back a passphrase, a cancel, "show in folder", and "close". It
-// never sees or sends a path.
+// never sees or sends a path, except the folder typed into the Extract form.
 //
 // One channel is registered for the life of the window and every event since
 // the job began is kept, so a listener that mounts late (React strict mode
 // mounts twice in development) still hears the whole job.
 import { Channel, invoke } from "@tauri-apps/api/core";
 
-import { destinationDialog, moveFolderDialog } from "./dialogs";
+import { destinationDialog, extractFolderDialog, moveFolderDialog } from "./dialogs";
 
 import type { ArchiveFormat } from "./generated/ArchiveFormat";
+import type { ConflictChoice } from "./generated/ConflictChoice";
+import type { ExtractPlan } from "./generated/ExtractPlan";
+import type { ExtractToPreview } from "./generated/ExtractToPreview";
 import type { QuickAction } from "./generated/QuickAction";
 import type { QuickAddRequest } from "./generated/QuickAddRequest";
 import type { QuickEvent } from "./generated/QuickEvent";
+import type { QuickExtractRequest } from "./generated/QuickExtractRequest";
 import type { QuickFolder } from "./generated/QuickFolder";
 import type { QuickLocation } from "./generated/QuickLocation";
 
-export type { ArchiveFormat, QuickAction, QuickAddRequest, QuickEvent, QuickFolder, QuickLocation };
+export type { ArchiveFormat, QuickAction, QuickAddRequest, QuickEvent, QuickExtractRequest, QuickFolder, QuickLocation };
 
 const listeners = new Set<(event: QuickEvent) => void>();
 let log: QuickEvent[] = [];
@@ -116,6 +120,26 @@ export function chooseQuickLocation(name: string, format: ArchiveFormat): Promis
  */
 export function submitQuickAdd(request: QuickAddRequest): Promise<null> {
   return invoke<null>("quick_add_submit", { request });
+}
+
+/** The Extract form: what the folder typed would do. Nothing is written. */
+export function previewQuickExtract(folder: string, newFolder: boolean): Promise<ExtractToPreview> {
+  return invoke<ExtractToPreview>("quick_extract_preview", { folder, newFolder });
+}
+
+/** The Extract form's Browse…: Rust shows the folder dialog. `null` when it was cancelled. */
+export function browseQuickExtract(start: string): Promise<string | null> {
+  return invoke<string | null>("quick_extract_browse", { start, text: extractFolderDialog() });
+}
+
+/** The Extract form's Extract: check the folder and say what is in the way. Extracts nothing. */
+export function planQuickExtract(request: QuickExtractRequest): Promise<ExtractPlan> {
+  return invoke<ExtractPlan>("quick_extract_plan", { request });
+}
+
+/** Extract what was planned, with this choice for files that are already there. */
+export function startQuickExtract(choice: ConflictChoice): Promise<null> {
+  return invoke<null>("quick_extract_start", { choice });
 }
 
 /** Forget what was heard (tests). */

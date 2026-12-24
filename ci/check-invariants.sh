@@ -168,8 +168,9 @@ hits=$(awk '
     }
     for (k=7;k>0;k--) w[k]=w[k-1]; w[0]=line }' \
   crates/mochi-foreign/src/rarfmt.rs crates/mochi-foreign/src/jobobject.rs crates/mochi-sys/src/lib.rs \
-  crates/mochi-shellext/src/shell.rs crates/mochi-shellext/src/explorer.rs || true)
-[ -n "$hits" ] && report "unsafe without a SAFETY comment in the preceding lines (mochi-foreign / mochi-sys / mochi-shellext)" "$hits"
+  crates/mochi-shellext/src/shell.rs crates/mochi-shellext/src/explorer.rs \
+  crates/mochi-dragsource/src/drag.rs || true)
+[ -n "$hits" ] && report "unsafe without a SAFETY comment in the preceding lines (mochi-foreign / mochi-sys / mochi-shellext / mochi-dragsource)" "$hits"
 #     (f2) `unsafe` is allowed only in mochi-foreign (above) and mochi-sys, the
 #     Win32 calls mochi-core may not make itself: the no-replace move and the
 #     volume name (owner decision 2026-10-15, G6a), the one-byte writer lock
@@ -177,17 +178,25 @@ hits=$(awk '
 #     spec B.2.17), and mochi-shellext, the Explorer context-menu COM DLL
 #     (owner decision 2026-10-20, O10), whose unsafe is the COM boundary and
 #     lives only in src/shell.rs and, for the Windows 11 menu's IExplorerCommand
-#     (owner decision 2026-12-17, O10 amendment), src/explorer.rs. Library and app sources only;
+#     (owner decision 2026-12-17, O10 amendment), src/explorer.rs, and mochi-dragsource, the
+#     Windows drag source (owner request 2026-12-23), whose unsafe lives only
+#     in src/drag.rs. Library and app sources only;
 #     the testkit's counting allocator example and the fuzz targets are not
 #     shipped.
 hits=$(grep -rnE --include='*.rs' '\bunsafe\b' crates/*/src apps/mochi-desktop/src-tauri/src 2>/dev/null \
-        | grep -vE '^crates/mochi-foreign/src/(rarfmt|jobobject)\.rs:|^crates/mochi-sys/src/lib\.rs:|^crates/mochi-shellext/src/(shell|explorer)\.rs:' \
+        | grep -vE '^crates/mochi-foreign/src/(rarfmt|jobobject)\.rs:|^crates/mochi-sys/src/lib\.rs:|^crates/mochi-shellext/src/(shell|explorer)\.rs:|^crates/mochi-dragsource/src/drag\.rs:' \
         | grep -vE '^[^:]+:[0-9]+:\s*(//|\*)' || true)
-[ -n "$hits" ] && report "unsafe outside mochi-foreign's rarfmt.rs / jobobject.rs, mochi-sys/src/lib.rs and mochi-shellext/src/shell.rs / explorer.rs (AGENTS.md)" "$hits"
+[ -n "$hits" ] && report "unsafe outside mochi-foreign's rarfmt.rs / jobobject.rs, mochi-sys/src/lib.rs, mochi-shellext/src/shell.rs / explorer.rs and mochi-dragsource/src/drag.rs (AGENTS.md)" "$hits"
 grep -q 'deny(unsafe_op_in_unsafe_fn)' crates/mochi-sys/src/lib.rs \
   || report "mochi-sys must keep #![deny(unsafe_op_in_unsafe_fn)]" "crates/mochi-sys/src/lib.rs"
 grep -q 'deny(unsafe_op_in_unsafe_fn)' crates/mochi-shellext/src/lib.rs \
   || report "mochi-shellext must keep #![deny(unsafe_op_in_unsafe_fn)]" "crates/mochi-shellext/src/lib.rs"
+grep -q 'deny(unsafe_op_in_unsafe_fn)' crates/mochi-dragsource/src/lib.rs \
+  || report "mochi-dragsource must keep #![deny(unsafe_op_in_unsafe_fn)]" "crates/mochi-dragsource/src/lib.rs"
+#     mochi-dragsource knows nothing of MOCHI: no crate of the workspace, and
+#     nothing outside [target.'cfg(windows)'...].
+hits=$(grep -nE '^(mochi|tauri)[a-z-]* *[.=]|^\[(dev-)?dependencies\]' crates/mochi-dragsource/Cargo.toml || true)
+[ -n "$hits" ] && report "mochi-dragsource depends on something other than the windows crates" "$hits"
 #     mochi-shellext depends only on the windows crates, Windows only; nothing of
 #     MOCHI's own (it parses no archive and writes nothing: it starts the app).
 hits=$(awk '/^\[/{sec=$0} sec ~ /dependencies\]$/ && NF && $0 !~ /^\[/ && $0 !~ /^#/ && $0 !~ /^windows(-core)? = / && !(sec ~ /^\[target\.'"'"'cfg\(windows\)'"'"'\.dependencies\]$/ && $0 ~ /^ /) && $0 !~ /^[ ]*"Win32_/ && $0 !~ /^\]/' crates/mochi-shellext/Cargo.toml)

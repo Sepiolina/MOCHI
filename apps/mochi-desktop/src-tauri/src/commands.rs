@@ -16,17 +16,18 @@ use crate::crashlog::{CrashLog, Settings, MAX_READ_BYTES};
 use crate::folders::ExtractWizardSetup;
 use crate::foreign::Foreign;
 use crate::ipc::{
-    ArchiveFormat, ArchiveHandle, ArchiveSummary, ChildrenPage, CrashLogView, CrashSettingsView,
-    DialogText, DropEvent, EntryDetails, EnvelopeList, ExtractPlan, ForeignArchiveSummary,
-    ForeignChildrenPage, ForeignExtractPlan, ForeignSearchResult, HealthView, IpcError, JobEvent,
-    JobId, JobRequest, OpenOutcome, PathKey, PendingId, RepairSetupAction, RepairSetupView,
-    ReportId, Secret, ShowTarget, SnapshotView, SourcePick, SpeedSettingsView, StageOutcome,
-    StagedView, SubjectId, SubjectSource, SubjectView,
+    ArchiveFormat, ArchiveHandle, ArchiveSummary, ChildrenPage, ConflictChoice, CrashLogView,
+    CrashSettingsView, DialogText, DropEvent, EntryDetails, EnvelopeList, ExtractPlan,
+    ForeignArchiveSummary, ForeignChildrenPage, ForeignExtractPlan, ForeignSearchResult,
+    HealthView, IpcError, JobEvent, JobId, JobRequest, OpenOutcome, PathKey, PendingId,
+    RepairSetupAction, RepairSetupView, ReportId, Secret, ShowTarget, SnapshotView, SourcePick,
+    SpeedSettingsView, StageOutcome, StagedView, SubjectId, SubjectSource, SubjectView,
 };
 use crate::jobs::{EventSink, JobRegistry};
 use crate::launch::{LaunchEvent, LaunchSink, Launches};
 use crate::quick::{
-    Quick, QuickAddRequest, QuickEvent, QuickFolder, QuickLocation, QuickPool, QuickSink,
+    Quick, QuickAddRequest, QuickEvent, QuickExtractRequest, QuickFolder, QuickLocation, QuickPool,
+    QuickSink,
 };
 use crate::recent::{RecentView, Recents};
 use crate::update::{UpdateCheckView, UpdateSettingsView, Updates};
@@ -643,6 +644,51 @@ pub async fn quick_choose_location(
 pub async fn quick_add_submit(request: QuickAddRequest, win: QuickWin) -> Result<(), IpcError> {
     let quick = win.quick()?;
     blocking(move || quick.submit_add(request)).await
+}
+
+/// What the folder typed into the Extract form would do: `preview_extract_to`
+/// for the compact window's own archive. Nothing is created or written.
+#[tauri::command]
+pub async fn quick_extract_preview(
+    folder: String,
+    new_folder: bool,
+    win: QuickWin,
+) -> Result<crate::folders::ExtractToPreview, IpcError> {
+    let quick = win.quick()?;
+    blocking(move || quick.preview_extract(&folder, new_folder)).await
+}
+
+/// The Extract form's Browse…: the folder dialog, shown from Rust, starting in
+/// `start` when that is an existing folder. `null` if the user cancelled.
+#[tauri::command]
+pub async fn quick_extract_browse(
+    app: AppHandle,
+    start: Option<String>,
+    text: Option<DialogText>,
+) -> Result<Option<String>, IpcError> {
+    browse_extract_folder(app, start, text).await
+}
+
+/// The Extract form's Extract button: validate the folder and say what is in
+/// the way. Nothing is extracted.
+#[tauri::command]
+pub async fn quick_extract_plan(
+    request: QuickExtractRequest,
+    archives: State<'_, Arc<Archives>>,
+    foreign: State<'_, Arc<Foreign>>,
+    win: QuickWin,
+) -> Result<ExtractPlan, IpcError> {
+    let quick = win.quick()?;
+    let archives = Arc::clone(&archives);
+    let foreign = Arc::clone(&foreign);
+    blocking(move || quick.plan_extract(&request, &archives, &foreign)).await
+}
+
+/// Extract what `quick_extract_plan` planned, with this choice for files that
+/// are already there.
+#[tauri::command]
+pub fn quick_extract_start(choice: ConflictChoice, win: QuickWin) -> Result<(), IpcError> {
+    win.quick()?.start_extract(choice).map_err(IpcError::from)
 }
 
 /// Close the compact window that asks.

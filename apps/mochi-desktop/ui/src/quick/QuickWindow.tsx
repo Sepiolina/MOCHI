@@ -29,6 +29,8 @@ import { localCommitNote, progressText as writeProgress } from "../write/message
 import { TitleBar } from "../shell/TitleBar";
 import { AddForm } from "./AddForm";
 import type { AddFormStart } from "./AddForm";
+import { ExtractForm } from "./ExtractForm";
+import type { ExtractFormStart } from "./ExtractForm";
 import "./quick.css";
 
 interface Job {
@@ -40,6 +42,7 @@ interface Job {
 type View =
   | { kind: "waiting" }
   | { kind: "form" }
+  | { kind: "extract"; start: ExtractFormStart }
   | { kind: "running"; progress: { phase: string; completed: number; total: number | null } | null }
   | { kind: "passphrase"; wrong: boolean }
   | {
@@ -61,6 +64,8 @@ type View =
 function title(job: Job): string {
   switch (job.action) {
     case "extract_here":
+      return t("quick.titleExtractHere", { name: job.name });
+    case "extract_to":
       return t("quick.titleExtractHere", { name: job.name });
     case "extract_to_folder":
       return t("quick.titleExtractToFolder", { name: job.name });
@@ -211,9 +216,9 @@ function finished(event: QuickEvent): View | null {
 /**
  * The compact window of "Extract here", "Extract to new folder", and "Add to archive" (plan
  * D6, owner decision 2026-10-16): progress while Rust runs the job, then a short result with
- * "Show in folder" and Close. An extraction opens its folder when done unless "Open the folder
+ * "Show in folder" and Close. "Extract Files..." starts with a form (`ExtractForm`). An extraction opens its folder when done unless "Open the folder
  * when done" is off, and the folder "Extract to new folder" made can be renamed or moved (owner
- * request 2026-11-09; Rust does both, by folder name or its own dialog). It names no path; an archive that is encrypted asks for its
+ * request 2026-11-09; Rust does both, by folder name or its own dialog). Only that form names a folder; an archive that is encrypted asks for its
  * passphrase here, once.
  */
 export function QuickWindow() {
@@ -259,6 +264,11 @@ export function QuickWindow() {
             start: prev?.start ?? { name: event.name, folder: event.folder.text, format: event.format },
           }));
           setView({ kind: "form" });
+          return;
+        }
+        if (event.event === "extract_prompt") {
+          setJob({ action: "extract_to", name: event.subject.text, items: 1 });
+          setView({ kind: "extract", start: event });
           return;
         }
         if (event.event === "need_passphrase") {
@@ -349,7 +359,10 @@ export function QuickWindow() {
         ? t("quick.formTitleMore", { name: prompt.subject, n: prompt.items - 1 })
         : t("quick.formTitle", { name: prompt.subject })
       : job
-        ? title(job)
+        ? // Nothing is being extracted yet while the form, or the passphrase before it, waits.
+          job.action === "extract_to" && (view.kind === "extract" || view.kind === "passphrase")
+          ? t("quick.extractTitle", { name: job.name })
+          : title(job)
         : t("quick.waiting");
   const addProgress = job?.action === "add";
   const extracting = job !== null && job.action !== "add";
@@ -375,6 +388,7 @@ export function QuickWindow() {
         </h1>
         {view.kind === "waiting" && <p data-testid="quick-waiting">{t("common.starting")}</p>}
         {view.kind === "form" && prompt && <AddForm start={prompt.start} />}
+        {view.kind === "extract" && <ExtractForm start={view.start} />}
         {view.kind === "running" && (
           <>
             <TransferProgress
@@ -422,7 +436,7 @@ export function QuickWindow() {
             </label>
             <div className="actions">
               <button type="submit" data-testid="quick-passphrase-submit">
-                {t("quick.passphraseSubmit")}
+                {t(job?.action === "extract_to" ? "quick.passphraseContinue" : "quick.passphraseSubmit")}
               </button>
               <button type="button" data-testid="quick-passphrase-cancel" onClick={cancel}>
                 {t("common.cancel")}

@@ -77,6 +77,15 @@ describe("archive browser", () => {
     await browser.waitUntil(async () => (await entryNames()).includes("<img src=x onerror=alert(1)>"), {
       timeoutMsg: "the hostile name is not listed as text",
     });
+
+    // Preview (owner request 2026-12-23): Enter on a file shows its text, read over real IPC;
+    // Escape goes back to the list. The hostile name in the heading is text.
+    await enterFolder("<img src=x onerror=alert(1)>");
+    await expect($('[data-testid="preview-text"]')).toHaveText("hostile name, plain content");
+    expect(await countElements("img")).toBe(0);
+    await browser.keys("Escape");
+    await $('[data-testid="preview"]').waitForExist({ reverse: true });
+
     await enterFolder("hostile");
     await expect($('[data-testid="toggle-versions"]')).toHaveText("v3");
     await expect($('[data-testid="crumbs"]')).toHaveText(expect.stringContaining("hostile"));
@@ -131,6 +140,22 @@ describe("archive browser", () => {
     await expect($('[data-testid="start-screen"]')).toBeExisting();
     await openNext();
     await expect($('[data-testid="window-title"]')).toHaveText(expect.stringContaining("large.mochi"));
+
+    // An image preview, decoded and drawn by the real webview under the app's own CSP.
+    await enterFolder("icon.png");
+    await browser.waitUntil(
+      () =>
+        browser.execute(() => {
+          const c = document.querySelector('[data-testid="preview-image"]');
+          if (!c || c.width !== 32 || c.height !== 32) return false;
+          const px = c.getContext("2d").getImageData(0, 0, 32, 32).data;
+          return px.some((v) => v !== 0);
+        }),
+      { timeoutMsg: "the image was not drawn" },
+    );
+    await expect($('[data-testid="preview-note"]')).toHaveText("32 × 32 pixels");
+    await $('[data-testid="preview-close"]').click();
+
     await enterFolder("many");
     await expect($('[data-testid="entry-count"]')).toHaveText(
       expect.stringContaining("100,000 items"),

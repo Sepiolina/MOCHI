@@ -95,7 +95,7 @@ describe("keyboard-only use", () => {
     await tabTo("open-archive", { back: true }).catch(() => tabTo("open-archive"));
     await browser.keys(["Enter"]);
     await $('[data-testid="archive-meta"]').waitForExist({ timeout: 60_000 });
-    await $('[data-testid="entry"]').waitForExist();
+    await $('[data-testid="entry"]', { strict: false }).waitForExist(); // the first of several rows
     // The list is one tab stop (roving focus), however many rows it has.
     const stops = await browser.execute(
       () => document.querySelectorAll('[data-testid="entry"]:not([tabindex="-1"])').length,

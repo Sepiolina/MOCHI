@@ -73,7 +73,7 @@ function backend(opts: { encrypted?: boolean } = {}) {
         return { total: pool.length, offset, entries: pool.slice(offset, offset + (a.limit as number)) };
       }
       case "preview_entry":
-        return { kind: "text", text: "looked at", truncated: false, lossy: false };
+        return { kind: "text", text: "looked at", truncated: false, lossy: false, markdown: null };
       case "cancel_preview":
         return null;
       case "entry_details":

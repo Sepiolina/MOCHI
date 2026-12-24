@@ -374,6 +374,13 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; A silent uninstall has no "Delete the application data" box: /DELETEAPPDATA ticks it.
+  ClearErrors
+  ${GetOptions} $CMDLINE "/DELETEAPPDATA" $R0
+  ${IfNot} ${Errors}
+    StrCpy $DeleteAppDataCheckboxState 1
+  ${EndIf}
+  ClearErrors
   ; Before the files go: the script and the certificate it removes are in $INSTDIR. An
   ; update keeps the package; the new install re-registers it.
   ${If} $UpdateMode <> 1
@@ -414,6 +421,18 @@
     ; install reads it to find the folder. A reinstall writes it again.
     DeleteRegKey HKCU "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
+    ; The local archive history the app and the CLI share (spec B.2.22: the last-seen head
+    ; and the test results per archive) lives in %LOCALAPPDATA%\mochi, which is also the
+    ; install folder. It is the user's data, as the settings are: it stays unless "Delete
+    ; the application data" is ticked, because without it a swapped or rolled back archive
+    ; cannot be noticed after a reinstall. Only these names go, never the folder's content.
+    ${If} $DeleteAppDataCheckboxState = 1
+      Delete "$LOCALAPPDATA\mochi\heads.json"
+      Delete "$LOCALAPPDATA\mochi\heads.json.lock"
+      Delete "$LOCALAPPDATA\mochi\heads.json.*.tmp"
+      RMDir /r "$LOCALAPPDATA\mochi\evidence"
+      RMDir "$LOCALAPPDATA\mochi"
+    ${EndIf}
   ${EndIf}
   !insertmacro UPDATEFILEASSOC
 !macroend

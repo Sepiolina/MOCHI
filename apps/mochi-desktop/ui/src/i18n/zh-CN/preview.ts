@@ -12,4 +12,12 @@ export const preview = {
   "preview.lossy": "部分字符无法读取，显示为 �。",
   "preview.tooLarge": "此文件太大，无法预览。请解压后打开。",
   "preview.unsupported": "MOCHI 可以预览文本以及 PNG、JPEG、GIF、BMP 和 WebP 图片。请解压此文件后用其他应用打开。",
+  "preview.modeLabel": "显示方式",
+  "preview.modeRendered": "渲染视图",
+  "preview.modeCode": "代码",
+  "preview.inert": "链接和图片仅显示为文字。不会打开或加载此文件中的任何内容。",
+  "preview.picture": "[图片]",
+  "preview.pictureOf": "[图片：{name}]",
+  "preview.taskDone": "已完成",
+  "preview.taskOpen": "未完成",
 } satisfies Catalogue<typeof enPreview>;

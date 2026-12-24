@@ -39,6 +39,7 @@ const text = (s: string, more: Partial<Extract<PreviewView, { kind: "text" }>> =
   text: s,
   truncated: false,
   lossy: false,
+  markdown: null,
   ...more,
 });
 
@@ -112,6 +113,78 @@ test("a double click shows the file's text, as text, and closing it stops the re
   await user.keyboard("{Escape}");
   expect(screen.queryByTestId("preview")).toBeNull();
   expect(calls.some((c) => c.cmd === "cancel_preview")).toBe(true);
+});
+
+test("a Markdown file shows rendered, and as code with one click; nothing in it can open or load", async () => {
+  const source = `# Title\n\n${HOSTILE} [go](javascript:alert(1)) ![a cat](https://example.com/cat.png)`;
+  const { user, rows } = await openIt(() =>
+    text(source, {
+      markdown: {
+        cut: false,
+        nodes: [
+          { t: "heading", level: 1, children: [{ t: "text", text: "Title" }] },
+          {
+            t: "group",
+            tag: "paragraph",
+            children: [
+              { t: "html", text: HOSTILE },
+              { t: "link", url: "javascript:alert(1)", children: [{ t: "group", tag: "strong", children: [{ t: "text", text: "go" }] }] },
+              { t: "image", alt: "a cat" },
+              { t: "break" },
+              { t: "code", text: "x = 1" },
+            ],
+          },
+          { t: "list", start: 3, children: [{ t: "group", tag: "item", children: [{ t: "task", checked: true }, { t: "text", text: "done" }] }] },
+          { t: "code_block", text: "<b>not bold</b>" },
+          { t: "rule" },
+          {
+            t: "group",
+            tag: "table",
+            children: [
+              { t: "group", tag: "head_row", children: [{ t: "cell", align: null, children: [{ t: "text", text: "Name" }] }] },
+              { t: "group", tag: "row", children: [{ t: "cell", align: "right", children: [{ t: "text", text: "one" }] }] },
+            ],
+          },
+        ],
+      },
+    }),
+  );
+  await user.dblClick(rows[1] as HTMLElement);
+  const shown = within(await screen.findByTestId("preview-markdown"));
+  expect(shown.getByRole("heading", { name: "Title", level: 4 })).toBeInTheDocument();
+  expect(shown.getByText(HOSTILE)).toBeInTheDocument();
+  expect(shown.getByText("go").tagName).toBe("STRONG");
+  expect(shown.queryByRole("link")).toBeNull();
+  expect(shown.getByText("[Picture: a cat]")).toBeInTheDocument();
+  expect(shown.getByRole("list")).toHaveAttribute("start", "3");
+  expect(shown.getByText("Done")).toBeInTheDocument();
+  expect(shown.getByText("<b>not bold</b>").tagName).toBe("PRE");
+  expect(shown.getByRole("columnheader", { name: "Name" })).toBeInTheDocument();
+  expect(shown.getByRole("cell", { name: "one" })).toHaveClass("md-right");
+  expect(screen.getByTestId("preview-inert")).toBeInTheDocument();
+  expect(screen.getByTestId("preview").querySelectorAll("a, img, script, [src], [href]")).toHaveLength(0);
+
+  await user.click(screen.getByRole("button", { name: "Code" }));
+  expect(screen.getByRole("button", { name: "Code" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByTestId("preview-text").textContent).toBe(source);
+  expect(screen.queryByTestId("preview-markdown")).toBeNull();
+  expect(screen.queryByTestId("preview-inert")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Rendered" }));
+  expect(screen.getByTestId("preview-markdown")).toBeInTheDocument();
+});
+
+test("a Markdown file cut while rendering says so there only; other text has no switch", async () => {
+  let md = true;
+  const { user, rows } = await openIt(() => text("x", md ? { markdown: { nodes: [{ t: "text", text: "x" }], cut: true } } : {}));
+  await user.dblClick(rows[1] as HTMLElement);
+  expect(await screen.findByTestId("preview-truncated")).toBeInTheDocument();
+  await user.click(screen.getByTestId("preview-mode-code"));
+  expect(screen.queryByTestId("preview-truncated")).toBeNull();
+  await user.keyboard("{Escape}");
+  md = false;
+  await user.dblClick(screen.getAllByTestId("entry")[1] as HTMLElement);
+  expect(await screen.findByTestId("preview-text")).toHaveTextContent("x");
+  expect(screen.queryByTestId("preview-mode")).toBeNull();
 });
 
 test("Enter previews a file and still opens a folder; a hostile name stays text", async () => {

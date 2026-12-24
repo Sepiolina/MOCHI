@@ -156,6 +156,22 @@ describe("archive browser", () => {
     await expect($('[data-testid="preview-note"]')).toHaveText("32 × 32 pixels");
     await $('[data-testid="preview-close"]').click();
 
+    // A Markdown file, rendered by default and as code with one click (owner request
+    // 2026-12-24). Its HTML, link and picture stay text.
+    await enterFolder("notes.md");
+    await expect($('[data-testid="preview-markdown"] h4')).toHaveText("Notes");
+    await expect($('[data-testid="preview-markdown"] strong')).toHaveText("bold");
+    await expect($('[data-testid="preview-markdown"] td.md-right')).toHaveText("1");
+    await expect($('[data-testid="preview-markdown"] .md-html')).toHaveText("<img src=x onerror=alert(1)>");
+    await expect($('[data-testid="preview-markdown"] .md-image')).toHaveText("[Picture: a picture]");
+    await expect($('[data-testid="preview-inert"]')).toBeDisplayed();
+    expect(await countElements("img, a[href]")).toBe(0);
+    await $('[data-testid="preview-mode-code"]').click();
+    await expect($('[data-testid="preview-text"]')).toHaveText(expect.stringContaining("Some **bold** text"));
+    await $('[data-testid="preview-mode-rendered"]').click();
+    await expect($('[data-testid="preview-markdown"]')).toBeDisplayed();
+    await $('[data-testid="preview-close"]').click();
+
     await enterFolder("many");
     await expect($('[data-testid="entry-count"]')).toHaveText(
       expect.stringContaining("100,000 items"),

@@ -6,7 +6,8 @@
 //! Text (UTF-8, or UTF-16 with a byte order mark) and PNG, JPEG, GIF, BMP and
 //! WebP images. The type is decided from the file's content, never from its
 //! name. Anything else is answered as "no preview", and nothing is ever run
-//! or handed to another program.
+//! or handed to another program. A text file named as Markdown also comes back
+//! rendered, as a tree of text and never as HTML ([`crate::markdown`]).
 //!
 //! # How it is read
 //!
@@ -30,6 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine;
 use mochi_core::catalog::namespace::EntryKind;
+use mochi_core::catalog::path::ArchivePath;
 use mochi_core::job::{CancellationToken, JobContext, NullProgress};
 use mochi_core::{ErrorCode, MochiError, Result};
 use serde::Serialize;
@@ -39,6 +41,7 @@ use ts_rs::TS;
 use crate::browse::{parse_key, Archives};
 use crate::foreign::Foreign;
 use crate::ipc::{ArchiveHandle, IpcError, PathKey};
+use crate::markdown::{is_markdown_name, render, Markdown};
 
 /// Largest file a preview reads (32 MiB).
 pub const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -63,6 +66,8 @@ pub enum PreviewView {
         truncated: bool,
         /// Some bytes are not valid in the text's encoding and show as U+FFFD.
         lossy: bool,
+        /// The text rendered, for a file whose name says it is Markdown.
+        markdown: Option<Markdown>,
     },
     Image {
         /// One of five fixed types, from the content.
@@ -150,6 +155,7 @@ fn text_of(data: &[u8]) -> Option<PreviewView> {
         text,
         truncated,
         lossy,
+        markdown: None,
     })
 }
 
@@ -172,7 +178,20 @@ fn utf16(data: &[u8], unit: fn([u8; 2]) -> u16) -> PreviewView {
         text,
         truncated,
         lossy,
+        markdown: None,
     }
+}
+
+/// [`view_of`] for the file at `path`: its name adds the rendered view to
+/// Markdown text, and decides nothing else.
+fn view_of_file(path: &ArchivePath, data: &[u8]) -> PreviewView {
+    let mut view = view_of(data);
+    if let PreviewView::Text { text, markdown, .. } = &mut view {
+        if path.components().last().is_some_and(is_markdown_name) {
+            *markdown = Some(render(text));
+        }
+    }
+    view
 }
 
 fn be16(d: &[u8], at: usize) -> Option<u32> {
@@ -342,7 +361,7 @@ pub fn preview_mochi(
     };
     let mut out = Bounded::new(max_bytes);
     mochi_core::read::read_version(&src, &head.catalog, &entry.version, &mut out, &opts, &ctx)?;
-    Ok(view_of(&out.data))
+    Ok(view_of_file(&path, &out.data))
 }
 
 /// [`preview_mochi`] for an open foreign archive (ZIP, 7z, RAR, tar).
@@ -363,7 +382,7 @@ pub fn preview_foreign(
         return Ok(PreviewView::TooLarge);
     }
     read?;
-    Ok(view_of(&out.data))
+    Ok(view_of_file(&path, &out.data))
 }
 
 // ---------------------------------------------------------------------------
@@ -467,6 +486,7 @@ mod tests {
             text: s.to_owned(),
             truncated: false,
             lossy: false,
+            markdown: None,
         }
     }
 
@@ -523,6 +543,7 @@ mod tests {
                 text,
                 truncated,
                 lossy,
+                ..
             } => {
                 assert!(truncated && !lossy);
                 assert!(text.len() <= MAX_TEXT && long.starts_with(&text));
@@ -585,6 +606,8 @@ mod tests {
         tx.put_dir(apath("docs"), a);
         tx.put_file(apath("docs/a.txt"), b"first version".to_vec(), a);
         tx.put_file(apath("pic.txt"), png(3, 2), a);
+        tx.put_file(apath("docs/README.md"), b"# Hi".to_vec(), a);
+        tx.put_file(apath("docs/pic.md"), png(3, 2), a);
         tx.put_file(apath("big.bin"), vec![b'x'; SMALL as usize + 1], a);
         w.commit(tx, &job.ctx()).unwrap();
         let mut tx = Transaction::new();
@@ -613,6 +636,20 @@ mod tests {
                 ..
             }
         ));
+        assert!(matches!(
+            look(1, "docs/pic.md").unwrap(),
+            PreviewView::Image { .. }
+        ));
+        // Markdown comes back both ways; other text only as text (`text` above).
+        assert_eq!(
+            look(1, "docs/README.md").unwrap(),
+            PreviewView::Text {
+                text: "# Hi".to_owned(),
+                truncated: false,
+                lossy: false,
+                markdown: Some(render("# Hi")),
+            }
+        );
         assert_eq!(look(1, "big.bin").unwrap(), PreviewView::TooLarge);
         for bad in ["docs", "missing"] {
             assert_eq!(look(1, bad).unwrap_err().code, ErrorCode::InvalidArgument);

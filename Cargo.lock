@@ -171,15 +171,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
-name = "arbitrary"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
-dependencies = [
- "derive_arbitrary",
-]
-
-[[package]]
 name = "argon2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1235,17 +1226,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7cd812cc2bc1d69d4764bd80df88b4317eaef9e773c75226407d9bc0876b211c"
 dependencies = [
  "serde_core",
-]
-
-[[package]]
-name = "derive_arbitrary"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.6",
 ]
 
 [[package]]
@@ -2977,7 +2957,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-cli"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "clap",
@@ -2994,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-core"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.3.4",
  "mochi-format",
@@ -3009,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-desktop"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -3023,6 +3003,7 @@ dependencies = [
  "mochi-shellext",
  "mochi-testkit",
  "open",
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "tauri",
@@ -3038,7 +3019,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-dragsource"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "tempfile",
  "windows 0.62.2",
@@ -3047,20 +3028,20 @@ dependencies = [
 
 [[package]]
 name = "mochi-export"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
  "mochi-core",
  "tar",
  "tempfile",
- "zip 9.9.0",
+ "zip",
  "zstd",
 ]
 
 [[package]]
 name = "mochi-foreign"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "mochi-foreign",
@@ -3072,13 +3053,13 @@ dependencies = [
  "unrar_sys",
  "windows-sys 0.61.2",
  "zeroize",
- "zip 9.9.0",
+ "zip",
  "zstd",
 ]
 
 [[package]]
 name = "mochi-format"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -3093,7 +3074,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-shellext"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
@@ -3101,7 +3082,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-sys"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
@@ -3109,7 +3090,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-testkit"
-version = "0.9.31"
+version = "1.0.0"
 dependencies = [
  "blake3",
  "cddl",
@@ -4054,6 +4035,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "200b9ff220857e53e184257720a14553b2f4aa02577d2ed9842d45d4b9654810"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
 ]
 
 [[package]]
@@ -5399,7 +5391,6 @@ dependencies = [
  "tokio",
  "url",
  "windows-sys 0.61.2",
- "zip 4.6.1",
 ]
 
 [[package]]
@@ -5951,6 +5942,12 @@ name = "unarray"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
+
+[[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
 name = "unicode-general-category"
@@ -7188,18 +7185,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
-]
-
-[[package]]
-name = "zip"
-version = "4.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "caa8cd6af31c3b31c6631b8f483848b91589021b28fffe50adada48d4f4d2ed1"
-dependencies = [
- "arbitrary",
- "crc32fast",
- "indexmap 2.14.2",
- "memchr",
 ]
 
 [[package]]

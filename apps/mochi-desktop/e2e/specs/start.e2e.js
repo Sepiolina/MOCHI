@@ -53,13 +53,13 @@ describe("the start screen", () => {
     await $('[data-testid="start-screen"]').waitForExist();
     // The list is kept across app runs (and earlier specs opened archives), newest first.
     await browser.waitUntil(
-      async () => (await $$('[data-testid="recent-open"]')).length > 0 && (await $('[data-testid="recent-open"] .recent-name').getText()) === "trip.mochi",
+      async () => (await $$('[data-testid="recent-open"]')).length > 0 && (await $('[data-testid="recent-open"] .recent-name', { strict: false }).getText()) === "trip.mochi",
       { timeoutMsg: "the archive was not listed first among the recent ones" },
     );
   });
 
   it("opens a recent archive without a dialog", async () => {
-    await $('[data-testid="recent-open"]').click();
+    await $('[data-testid="recent-open"]', { strict: false }).click(); // the newest is first
     await $('[data-testid="archive-meta"]').waitForExist({ timeout: 60_000 });
     await expect($('[data-testid="window-title"]')).toHaveText(expect.stringContaining("trip.mochi"));
     await $('[data-testid="close-archive"]').click();

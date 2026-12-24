@@ -115,7 +115,7 @@ function Assert-NothingRegistered($when) {
   if (Test-Path $installKey) { Fail "$when : $installKey exists" }
 }
 
-function Run-Cycle([string[]]$SetupArgs, [bool]$ExpectForeign, [string]$StartPath = $shortPath) {
+function Run-Cycle([string[]]$SetupArgs, [bool]$ExpectForeign, [string]$StartPath = $shortPath, [bool]$DeleteData = $false) {
   Assert-NothingRegistered "before install"
   if (Test-Path $dir) { Fail "$dir exists before install" }
   Set-UserPath $StartPath
@@ -293,11 +293,20 @@ if (-not `$o) { exit 4 }
 
   # NSIS uninstallers copy themselves to %TEMP% and return at once; /S plus
   # _?= keeps it in-process so -Wait works (the directory is then left empty).
-  $u = Start-Process -FilePath $uninst -ArgumentList "/S", "_?=$dir" -Wait -PassThru
+  # The local archive history lives in the same folder: kept, unless the user asks for the
+  # application data to go too (/DELETEAPPDATA ticks that box in a silent uninstall).
+  New-Item -ItemType Directory -Force (Join-Path $dir "evidence") | Out-Null
+  $history = "heads.json", "heads.json.lock", "evidence\0.jsonl" | ForEach-Object { Join-Path $dir $_ }
+  $history | ForEach-Object { Set-Content $_ "smoke" }
+  $uninstArgs = if ($DeleteData) { "/S", "/DELETEAPPDATA", "_?=$dir" } else { "/S", "_?=$dir" }
+  $u = Start-Process -FilePath $uninst -ArgumentList $uninstArgs -Wait -PassThru
   if ($u.ExitCode -ne 0) { Fail "uninstaller exit code $($u.ExitCode)" }
   if (Test-Path (Join-Path $dir $exe.Name)) { Fail "app exe still present after uninstall" }
   if (Test-Path $helper) { Fail "mochi-foreign-helper.exe still present after uninstall" }
   if (Test-Path $cli) { Fail "bin\mochi.exe still present after uninstall" }
+  $kept = @($history | Where-Object { Test-Path $_ }).Count
+  if ($DeleteData -and ($kept -ne 0 -or (Test-Path (Join-Path $dir "evidence")))) { Fail "$kept archive history file(s) left although the application data was to be deleted" }
+  if (-not $DeleteData -and $kept -ne $history.Count) { Fail "the archive history was deleted without being asked: $kept of $($history.Count) files left" }
   $path = Get-UserPath
   if ($path -ne $StartPath) { Fail "user Path after uninstall is '$path', expected it restored to '$StartPath'" }
   if (Test-Path $guideIndex) { Fail "user guide still present after uninstall" }
@@ -316,7 +325,7 @@ try {
   # A silent install takes the default: the foreign-format opt-in is off.
   Run-Cycle @("/S") $false
   # The explicit switch turns it on; uninstall still removes all of it.
-  Run-Cycle @("/S", "/ASSOCIATE_FOREIGN") $true
+  Run-Cycle @("/S", "/ASSOCIATE_FOREIGN") $true -DeleteData $true
   # A Path longer than an NSIS string: installed all the same, the Path never written.
   Run-Cycle @("/S") $false $longPath
 } finally {

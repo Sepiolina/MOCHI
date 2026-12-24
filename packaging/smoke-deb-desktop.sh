@@ -134,7 +134,7 @@ else
     rec U-FIND-NO-HANDLER PASS "mochi-find.desktop is not registered for any type (folders open with '${fdef:-nothing registered}')"
   fi
 fi
-if [ -e /usr/share/nautilus-python/extensions/mochi_find.py ] && python3 -I -m py_compile /usr/share/nautilus-python/extensions/mochi_find.py; then
+if [ -e /usr/share/nautilus-python/extensions/mochi_find.py ] && python3 -I -c 'import sys; compile(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1], "exec")' /usr/share/nautilus-python/extensions/mochi_find.py; then
   rec U-FIND-NAUTILUS PASS "the GNOME Files extension is installed and compiles (it loads only if python3-nautilus is installed)"
 else
   rec U-FIND-NAUTILUS FAIL "/usr/share/nautilus-python/extensions/mochi_find.py is missing or does not compile"
@@ -170,18 +170,20 @@ s U-WEBVIEW INFO "$wm WebKit process(es) running"
 gio launch "$desktop" "$archive2" >> /tmp/mochi-launch.log 2>&1
 sleep 8
 n2=$(count); nw=$(xdotool search --onlyvisible --name 'MOCHI' 2>/dev/null | wc -l)
-if [ "${n2:-0}" = 1 ] && [ "$nw" = 1 ]; then
-  s U-SINGLE-INSTANCE PASS "a second open went to the running window: 1 process, 1 window"
+# One window per archive (0.9.8): the second archive gets its own window, in the same process.
+if [ "${n2:-0}" = 1 ] && [ "$nw" = 2 ]; then
+  s U-SINGLE-INSTANCE PASS "a second archive opened in its own window of the running app: 1 process, 2 windows"
 else
   s U-SINGLE-INSTANCE FAIL "after a second open: $n2 mochi-desktop process(es), $nw window(s)"
 fi
-# MOCHI Find: the folder launcher goes to the running window (single instance) and starts nothing new.
+# MOCHI Find: the folder launcher goes to the running app (single instance). Both windows show an
+# archive, and Find never takes one of those over, so it opens a third.
 find_desktop=$4; folder=$5
 gio launch "$find_desktop" "$folder" >> /tmp/mochi-launch.log 2>&1
 sleep 6
 n3=$(count); nw3=$(xdotool search --onlyvisible --name 'MOCHI' 2>/dev/null | wc -l)
-if [ "${n3:-0}" = 1 ] && [ "$nw3" = 1 ]; then
-  s U-FIND-LAUNCH PASS "the Find launcher with a folder went to the running window: 1 process, 1 window"
+if [ "${n3:-0}" = 1 ] && [ "$nw3" = 3 ]; then
+  s U-FIND-LAUNCH PASS "the Find launcher with a folder opened its own window of the running app: 1 process, 3 windows"
 else
   s U-FIND-LAUNCH FAIL "after the Find launcher: $n3 mochi-desktop process(es), $nw3 window(s)"
 fi

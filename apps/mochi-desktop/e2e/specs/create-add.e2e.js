@@ -172,7 +172,7 @@ describe("create and add", () => {
     await expect($('[data-testid="toggle-versions"]')).toHaveText("v1");
     await expect($('[data-testid="crumbs"]')).toHaveText(expect.stringContaining("photos"));
     // Back to the root for the next step.
-    await $('[data-testid="crumbs"] button').click();
+    await $('[data-testid="crumbs"] button', { strict: false }).click(); // the first crumb
     await browser.waitUntil(async () => (await entryNames()).includes("extra.txt"));
   });
 

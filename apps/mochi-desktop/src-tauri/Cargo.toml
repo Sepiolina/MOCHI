@@ -37,6 +37,9 @@ getrandom.workspace = true
 # An image's bytes to the preview window over JSON IPC (`preview`). MIT OR
 # Apache-2.0; already in the tree through Tauri.
 base64 = "0.22"
+# Parses a Markdown file for the preview's rendered view (`markdown`), without its
+# HTML writer. MIT.
+pulldown-cmark = { version = "0.13", default-features = false }
 # The client only: no ZIP/7z/RAR/tar parser is linked into the app process
 # (plan D8 rule 3; ci/check-invariants.sh checks `default-features = false`).
 # The helper binary it talks to is built from the same package and shipped
@@ -55,7 +58,9 @@ tauri-plugin-dialog = "2"
 # D-Bus on Linux).
 tauri-plugin-single-instance = "2"
 ts-rs = "12"
-tauri-plugin-updater = "2"
+# Without its default `zip` feature: that unpacks zipped (Tauri v1 style) updates with an
+# old `zip` crate that has open advisories, and MOCHI's updates are the plain setup and `.deb`.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 # Opens the bundled user guide with the operating system's handler for .html
 # (Help, User guide). Called from Rust on a path Rust resolved; the webview gets no
 # opener, shell, or filesystem permission. MIT, as are its two small dependencies.

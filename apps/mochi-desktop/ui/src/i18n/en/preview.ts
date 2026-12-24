@@ -11,7 +11,7 @@ export const preview = {
   "preview.tooLarge": "This file is too large to preview. Extract it to open it.",
   "preview.unsupported": "MOCHI can preview text and PNG, JPEG, GIF, BMP and WebP images. Extract this file to open it in another app.",
   "preview.modeLabel": "Show as",
-  "preview.modeRendered": "Rendered",
+  "preview.modeRendered": "Preview",
   "preview.modeCode": "Code",
   "preview.inert": "Links and pictures are shown as text only. Nothing in this file is opened or loaded.",
   "preview.picture": "[Picture]",

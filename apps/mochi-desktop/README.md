@@ -641,7 +641,7 @@ header before the webview decodes it). Text is a text node; an image goes to `cr
 a canvas, so no `src`, no URL and no CSP change, and an SVG is only ever text. For anything else the
 window says there is no preview and offers Extract to... Nothing is run or handed to another program.
 A text file named `.md`, `.markdown`, `.mdown` or `.mkd` opens rendered, with a switch between
-**Rendered** and **Code** (owner request 2026-12-24). Rust parses it (`src/markdown.rs`,
+**Preview** and **Code** (owner request 2026-12-24). Rust parses it (`src/markdown.rs`,
 `pulldown-cmark` without its HTML writer) into a fixed tree of at most 20,000 nodes, 1 MiB of
 strings and 32 levels, and `ui/src/preview/Rendered.tsx` makes every string in it a text node: HTML
 in the file is shown as its source, a link is not an anchor (its address is a tooltip) and a picture

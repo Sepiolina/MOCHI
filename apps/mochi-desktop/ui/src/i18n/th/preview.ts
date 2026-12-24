@@ -13,7 +13,7 @@ export const preview = {
   "preview.tooLarge": "ไฟล์นี้ใหญ่เกินกว่าจะแสดงตัวอย่างได้ แตกไฟล์ออกมาเพื่อเปิด",
   "preview.unsupported": "MOCHI แสดงตัวอย่างข้อความและรูปภาพ PNG, JPEG, GIF, BMP และ WebP ได้ แตกไฟล์นี้ออกมาเพื่อเปิดในแอปอื่น",
   "preview.modeLabel": "แสดงแบบ",
-  "preview.modeRendered": "จัดรูปแบบ",
+  "preview.modeRendered": "เอกสาร",
   "preview.modeCode": "โค้ด",
   "preview.inert": "ลิงก์และรูปภาพแสดงเป็นข้อความเท่านั้น ไม่มีการเปิดหรือโหลดสิ่งใดในไฟล์นี้",
   "preview.picture": "[รูปภาพ]",

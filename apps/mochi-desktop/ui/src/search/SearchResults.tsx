@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ListHead } from "../browser/ListHead";
+import type { SelectAll } from "../browser/ListHead";
 import { VirtualList } from "../browser/VirtualList";
 import { t } from "../i18n";
 import type { NameText } from "../ipc/browse";
@@ -38,6 +39,7 @@ export function SearchResults<H extends HitRow>({
   testId,
   renderRow,
   onMarquee,
+  selectAll,
 }: {
   search: SearchView<H>;
   rowHeight: number;
@@ -46,6 +48,8 @@ export function SearchResults<H extends HitRow>({
   renderRow: (hit: H, index: number, tabIndex: 0 | -1) => ReactNode;
   /** The rubber band's reports (the hits' selection). */
   onMarquee?: ((e: MarqueeEvent) => void) | undefined;
+  /** The header's select-all check box, for the hits' selection. */
+  selectAll: SelectAll;
 }) {
   if (search.state === "failed") {
     return (
@@ -76,7 +80,7 @@ export function SearchResults<H extends HitRow>({
       rowHeight={rowHeight}
       loadPage={(offset, limit) => Promise.resolve(hits.slice(offset, offset + limit))}
       label={t("search.matches")}
-      head={<ListHead folder />}
+      head={<ListHead folder selectAll={selectAll} />}
       hintId={hintId}
       testId={testId}
       onError={() => undefined}

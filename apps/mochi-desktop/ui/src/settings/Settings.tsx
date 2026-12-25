@@ -5,6 +5,7 @@ import { t } from "../i18n";
 import { ExtractIcon, GearIcon, InfoIcon, NewArchiveIcon, RefreshIcon } from "../icons";
 import { useShell } from "../shell/Shell";
 import { Updates } from "../update/Updates";
+import { Checkboxes } from "./Checkboxes";
 import { CrashReports } from "./CrashReports";
 import { ExtractSettings } from "./ExtractSettings";
 import { Language } from "./Language";
@@ -74,6 +75,7 @@ export function Settings() {
             <SettingGroup>
               <Theme />
               <Motion />
+              <Checkboxes />
             </SettingGroup>
           </>
         );

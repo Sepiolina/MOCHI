@@ -1,8 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 
 import type { ArchiveSummary, EntryDetails, EntryRow } from "../ipc/browse";
+import { setCheckboxes } from "../settings/checkboxChoice";
+import { audit } from "../test/audit";
 import { Browser, ROW_HEIGHT } from "./Browser";
 import { formatMode, formatSize } from "./format";
 import { PAGE } from "./VirtualList";
@@ -309,4 +311,78 @@ test("sizes and modes format exactly", () => {
   );
   expect(formatMode(0o755)).toBe("rwxr-xr-x (0755)");
   expect(formatMode(0o600)).toBe("rw------- (0600)");
+});
+
+describe("item check boxes (Settings, off by default)", () => {
+  afterEach(() => {
+    act(() => setCheckboxes(false));
+    window.localStorage.clear();
+  });
+  const pressed = () => screen.getAllByTestId("entry").map((e) => e.getAttribute("aria-pressed") === "true");
+  const box = (i: number) => {
+    const el = screen.getAllByTestId("entry")[i]?.querySelector(".row-check");
+    if (!el) throw new Error(`no check box ${i}`);
+    return el;
+  };
+  const all = () => screen.getByTestId("select-all") as HTMLInputElement;
+
+  test("none are drawn until they are turned on", async () => {
+    await openIt();
+    await screen.findAllByTestId("entry");
+    expect(document.querySelector(".row-check")).toBeNull();
+    expect(screen.queryByTestId("select-all")).toBeNull();
+    act(() => setCheckboxes(true));
+    expect(document.querySelectorAll(".row-check")).toHaveLength(5);
+    expect(screen.getByRole("checkbox", { name: "Select all" })).not.toBeChecked();
+    expect(audit()).toEqual([]);
+  });
+
+  test("ticking adds and takes away one entry; a click on the row still selects it alone", async () => {
+    act(() => setCheckboxes(true));
+    const { user } = await openIt();
+    await screen.findAllByTestId("entry");
+    await user.click(box(0));
+    await user.click(box(2));
+    expect(pressed()).toEqual([true, false, true, false, false]);
+    expect(all().indeterminate).toBe(true);
+    await user.click(box(0));
+    expect(pressed()).toEqual([false, false, true, false, false]);
+    await user.click(screen.getByText("sub"));
+    expect(pressed()).toEqual([false, true, false, false, false]);
+  });
+
+  test("two quick ticks do not open a folder, and a shaky one keeps the other ticks", async () => {
+    act(() => setCheckboxes(true));
+    const { user } = await openIt();
+    await screen.findAllByTestId("entry");
+    await user.dblClick(box(1));
+    expect(screen.getAllByTestId("entry")).toHaveLength(5);
+    expect(pressed()).toEqual([false, false, false, false, false]);
+
+    await user.click(box(0));
+    fireEvent.pointerDown(box(3), { button: 0, buttons: 1, pointerId: 1, clientX: 5, clientY: 5 });
+    fireEvent.pointerMove(box(3), { buttons: 1, pointerId: 1, clientX: 12, clientY: 12 });
+    expect(screen.queryByTestId("marquee-band")).toBeNull();
+    fireEvent.pointerUp(box(3), { button: 0, pointerId: 1, clientX: 12, clientY: 12 });
+    fireEvent.click(box(3));
+    expect(pressed()).toEqual([true, false, false, true, false]);
+  });
+
+  test("the header's box selects everything, then nothing, and leaves the list's keys working", async () => {
+    act(() => setCheckboxes(true));
+    const { user } = await openIt();
+    await screen.findAllByTestId("entry");
+    await user.click(box(1));
+    await user.click(all());
+    await waitFor(() => expect(pressed()).toEqual([true, true, true, true, true]));
+    expect(all()).toBeChecked();
+    expect(all().indeterminate).toBe(false);
+    await user.click(all());
+    expect(pressed()).toEqual([false, false, false, false, false]);
+    // Focus is on the box now: Ctrl+A and Escape still act on the list.
+    await user.keyboard("{Control>}a{/Control}");
+    await waitFor(() => expect(all()).toBeChecked());
+    await user.keyboard("{Escape}");
+    expect(all()).not.toBeChecked();
+  });
 });

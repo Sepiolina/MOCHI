@@ -5,7 +5,7 @@ import { Hint } from "../a11y/Hint";
 import { Panel } from "../a11y/Panel";
 import { ProgressMeter } from "../a11y/ProgressMeter";
 import { errorText, formatSize, shortSize } from "../browser/format";
-import { EntryCells, ListHead } from "../browser/ListHead";
+import { EntryCells, ListHead, selectAllOf } from "../browser/ListHead";
 import { CheckIcon, CloseIcon, ExtractIcon, ExtractToIcon, KeyIcon } from "../icons";
 import { ExtractChoices } from "../extract/ExtractChoices";
 import { ExtractToDialog } from "../extract/ExtractToDialog";
@@ -735,6 +735,7 @@ export function ForeignBrowser() {
               hintId="foreign-entry-hint"
               testId="foreign-search-hits"
               onMarquee={hitSel.marquee}
+              selectAll={selectAllOf(hitSel, hits.length)}
               renderRow={(h: ForeignHitRow, index, tabIndex) => {
                 return (
                   <button
@@ -746,7 +747,7 @@ export function ForeignBrowser() {
                     tabIndex={tabIndex}
                     {...rowHandlers(hitSel, h, index, () => openHit(h), hitDrag, h.kind === "directory")}
                   >
-                    <EntryCells kind={h.kind} name={h.name} kindLabel={kindLabel(h)} size={h.size} folder={h.folder} />
+                    <EntryCells kind={h.kind} name={h.name} kindLabel={kindLabel(h)} size={h.size} folder={h.folder} selectable={h.key !== null} />
                   </button>
                 );
               }}
@@ -761,7 +762,7 @@ export function ForeignBrowser() {
                 label={t("foreign.folderContents")}
                 head={
                   <>
-                    <ListHead />
+                    <ListHead selectAll={selectAllOf(folderSel, count)} />
                     {path.length > 0 && <UpRow testId="foreign-up-row" onUp={() => folder.up()} />}
                   </>
                 }
@@ -804,6 +805,7 @@ export function ForeignBrowser() {
                       name={row.name}
                       kindLabel={kindLabel(row)}
                       size={sizeText(row)}
+                      selectable={row.key !== null}
                       after={
                         (row.encryption || row.note) && (
                           <span className="row-flag" title={[row.encryption, row.note].filter(Boolean).join(" · ")}>

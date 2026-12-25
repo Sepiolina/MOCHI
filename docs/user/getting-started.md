@@ -66,6 +66,8 @@ asks **What would you like to do?** and offers three buttons.
    created and keeps the precise status as a technical line.
 2. **Open archive** — look inside, pick an entry, then **Extract selected**, or add and remove
    entries. You can also drop a `.mochi` file on the window, or pick one from **Recent archives**.
+   To select several entries, click with Ctrl or Shift held, or turn on **Item check boxes**
+   in **Settings > General** and tick them.
 3. **Extract** (in an open archive; or **More > Open and extract…** to choose an archive and
    extract it at once) — extracts into a **new folder next to the archive**, named after it. Nothing already on your computer is overwritten;
    a name collision is listed first and skipped. **Show in folder** opens the result.

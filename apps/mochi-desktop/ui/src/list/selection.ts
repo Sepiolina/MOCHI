@@ -136,6 +136,8 @@ export const PLAIN_CLICK = { ctrlKey: false, metaKey: false, shiftKey: false } a
 export interface Selection<T extends Keyed> {
   /** The selected rows, in the order they were selected. */
   rows: readonly T[];
+  /** The selection is what `all` selected: every row that can be, up to `MAX_SELECTED`. */
+  whole: boolean;
   /** The row clicked last (the Info panel shows it). */
   focus: T | null;
   has: (row: T) => boolean;
@@ -163,16 +165,22 @@ export function useSelection<T extends Keyed>(
   onError: (e: unknown) => void,
 ): Selection<T> {
   const [rows, setRows] = useState<readonly T[]>([]);
+  // What `all` selected last; the selection is still that while it is this very array.
+  const [allRows, setAllRows] = useState<readonly T[] | null>(null);
   const [focus, setFocus] = useState<T | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
 
   const has = useCallback((row: T) => row.key !== null && rows.some((r) => r.key === row.key), [rows]);
 
   const range = useCallback(
-    (from: number, to: number) => {
+    (from: number, to: number, everything = false) => {
       const lo = Math.min(from, to);
       const hi = Math.min(Math.max(from, to), lo + MAX_SELECTED - 1);
-      loadAll(load, lo, hi - lo + 1).then((got) => setRows(got.filter((r) => r.key !== null)), onError);
+      loadAll(load, lo, hi - lo + 1).then((got) => {
+        const next = got.filter((r) => r.key !== null);
+        setRows(next);
+        if (everything) setAllRows(next);
+      }, onError);
     },
     [load, onError],
   );
@@ -213,7 +221,7 @@ export function useSelection<T extends Keyed>(
 
   const all = useCallback(
     (total: number) => {
-      if (total > 0) range(0, total - 1);
+      if (total > 0) range(0, total - 1, true);
     },
     [range],
   );
@@ -282,5 +290,7 @@ export function useSelection<T extends Keyed>(
     [clear, load, onError],
   );
 
-  return { rows, focus, has, click, ensure, all, clear, marquee };
+  const whole = rows.length > 0 && rows === allRows;
+
+  return { rows, whole, focus, has, click, ensure, all, clear, marquee };
 }

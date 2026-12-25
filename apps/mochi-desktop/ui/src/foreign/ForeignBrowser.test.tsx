@@ -8,6 +8,7 @@ import type { ForeignArchiveSummary, ForeignRow } from "../ipc/foreign";
 import type { ExtractReport } from "../ipc/extract";
 import type { JobEvent } from "../ipc/jobs";
 import { Browser } from "../browser/Browser";
+import { setCheckboxes } from "../settings/checkboxChoice";
 import { ForeignBrowser } from "./ForeignBrowser";
 
 type Internals = { runCallback: (id: number, data: unknown) => void };
@@ -192,6 +193,25 @@ test("names are text only, and a refused name cannot be selected for extraction"
   await user.click(nth(entries, 1));
   expect(nth(entries, 1)).toHaveAttribute("aria-pressed", "true");
   expect(screen.getByTestId("foreign-count")).toHaveTextContent("4 items · 1 selected");
+});
+
+test("with item check boxes on, a refused name has none and Select all still counts as all", async () => {
+  act(() => setCheckboxes(true));
+  try {
+    backend();
+    const user = await openIt();
+    const entries = await screen.findAllByTestId("foreign-entry");
+    expect(entries.map((e) => e.querySelector(".row-check") !== null)).toEqual([true, true, true, false]);
+    const all = screen.getByTestId("select-all");
+    await user.click(all);
+    await waitFor(() => expect(screen.getByTestId("foreign-count")).toHaveTextContent("4 items · 3 selected"));
+    expect(all).toBeChecked();
+    await user.click(all);
+    expect(screen.getByTestId("foreign-count")).toHaveTextContent(/^4 items$/);
+  } finally {
+    act(() => setCheckboxes(false));
+    window.localStorage.clear();
+  }
 });
 
 test("names that are encrypted ask for the password, which is sent once and cleared", async () => {

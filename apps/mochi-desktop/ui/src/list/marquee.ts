@@ -21,7 +21,8 @@ export interface Band {
  * What a press landed on, read from the DOM of a list row. A row is a
  * `[data-row-index]` element; it is selected when its button says so
  * (`aria-pressed`); the item is the icon and the name text (`.kind`, `.name`,
- * `.escaped`), as opposed to the row's other columns and its empty gap.
+ * `.escaped`), and its check box when shown (a hand that shakes while ticking
+ * must not start a band and lose the other ticks), as opposed to the row's other columns and its empty gap.
  */
 function rowAt(target: EventTarget | null): { selected: boolean; onItem: boolean } | null {
   if (!(target instanceof Element)) return null;
@@ -29,7 +30,7 @@ function rowAt(target: EventTarget | null): { selected: boolean; onItem: boolean
   if (row === null) return null;
   return {
     selected: row.querySelector('[aria-pressed="true"]') !== null,
-    onItem: target.closest(".kind, .name, .escaped") !== null,
+    onItem: target.closest(".kind, .name, .escaped, .row-check") !== null,
   };
 }
 

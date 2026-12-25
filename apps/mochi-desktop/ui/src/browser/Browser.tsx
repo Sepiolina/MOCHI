@@ -43,7 +43,7 @@ import { ArchiveInfo } from "../info/ArchiveInfo";
 import { ScanArchive } from "../scan/ScanArchive";
 import { ExportVersion } from "../exportversion/ExportVersion";
 import { errorText, formatMode, formatSize, shortSize } from "./format";
-import { ListHead, EntryCells } from "./ListHead";
+import { ListHead, EntryCells, selectAllOf } from "./ListHead";
 import { Name } from "./Name";
 import { Crumbs, NavButtons, UpRow } from "./FolderNav";
 import { Tree } from "./Tree";
@@ -1321,6 +1321,7 @@ export function Browser({
                         hintId="entry-hint"
                         testId="search-hits"
                         onMarquee={hitSel.marquee}
+                        selectAll={selectAllOf(hitSel, hits.length)}
                         renderRow={(hit, index, tabIndex) => (
                           <button
                             type="button"
@@ -1351,7 +1352,7 @@ export function Browser({
                           label={t("browser.folderContents")}
                           head={
                             <>
-                              <ListHead />
+                              <ListHead selectAll={selectAllOf(folderSel, total)} />
                               {path.length > 0 && <UpRow testId="up-row" onUp={() => folder.up()} />}
                             </>
                           }

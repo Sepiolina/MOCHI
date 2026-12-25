@@ -630,6 +630,14 @@ render; `ui/src/styles.css` holds one set of colour tokens for each theme and no
 `a11y/contrast.test.ts` checks both sets against WCAG 2.1 AA. The choice is kept in the webview's
 local storage like the language and applies at once in every window.
 
+**Item check boxes** (Settings, General; owner request 2026-12-25): off by default; on, every entry
+of a file list (a folder's contents and search results, MOCHI and foreign) starts with a check box,
+and the header has one for the whole list. Ticking adds or takes away one entry, as Ctrl with a click
+does; a click elsewhere on the row still selects it alone. The row's box is drawn inside the row's
+toggle button (`EntryCells` in `ui/src/browser/ListHead.tsx`), so assistive technology hears the same
+pressed or not pressed as before. An entry whose name was refused has no box. The choice is kept in
+the webview's local storage (`ui/src/settings/checkboxChoice.ts`) and applies at once in every window.
+
 **Preview** (`src/preview.rs`, `ui/src/preview/`; owner request 2026-12-23): a double click, Enter,
 or Preview in the list's menu shows one file of an open archive (MOCHI or foreign) without
 extracting it. Rust reads the file into memory only, so no temporary file is made, also for an

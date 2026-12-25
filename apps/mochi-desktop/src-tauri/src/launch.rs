@@ -13,13 +13,14 @@
 //!   run in a small compact window ([`crate::quick`]; progress, then a
 //!   one-line result with "Show in folder" and Close) and never open the main
 //!   window: "Extract here" and "Extract to new folder" (`--extract-here`,
-//!   `--extract-to-folder`), for every format MOCHI opens; "Add to archive" (`--add-now`, at once), and
+//!   `--extract-to-folder`), for every format MOCHI opens; Add to "<Name>.<ext>" (`--add-now` and its
+//!   `-zip`, `-tar-gz` and `-tar-zst` forms, at once), and
 //!   "Add to archive…" (`--add`, a small form first: name, Browse…, format,
 //!   level, `.mochi` options, OK and Cancel; nothing is written until OK). A quick verb
 //!   never overwrites: when anything in the way exists, nothing is written and
 //!   the extract plan for the same archive opens in the main window instead
 //!   (the panel verb's screen, with the folder chosen in Rust). Explorer starts
-//!   one process per selected item, so `--add-now` and `--add` launches that
+//!   one process per selected item, so `--add-now` (of one format) and `--add` launches that
 //!   arrive within [`ADD_BATCH_WINDOW`] of each other are collected into one
 //!   archive; a later `--add` launch joins the form while it is still open.
 //! * **No secret on a command line.** There is no option for a passphrase;
@@ -55,7 +56,8 @@
 //!   --extract-here          quick: extract each PATH into its archive's folder
 //!   --extract-to-folder     quick: extract each PATH into a new folder named for it
 //!   --add                   quick: the Add form for PATH... (name, format, OK)
-//!   --add-now               quick: add PATH... to a new archive next to it
+//!   --add-now               quick: add PATH... to a new .mochi next to it
+//!   --add-now-zip           the same, a .zip (--add-now-tar-gz, --add-now-tar-zst)
 //!   --find                  MOCHI Find: search the names inside every .mochi under
 //!                           the folders PATH... (none: open Find as it was left)
 //! ```
@@ -76,7 +78,8 @@ use crate::browse::Archives;
 use crate::find::FoundEntry;
 use crate::foreign::Foreign;
 use crate::ipc::{
-    ArchiveSummary, EntryKindView, ForeignArchiveSummary, IpcError, NameText, OpenOutcome,
+    ArchiveFormat, ArchiveSummary, EntryKindView, ForeignArchiveSummary, IpcError, NameText,
+    OpenOutcome,
 };
 use crate::quick::{MainPort, QuickAction, QuickJob, QuickPool};
 use crate::windows::{Placement, WindowStates, MAIN_LABEL};
@@ -104,7 +107,9 @@ pub enum Verb {
     ExtractHere,
     ExtractToFolder,
     Add,
-    AddNow,
+    /// Add to a new archive of this format at once. `--add-now` alone is `.mochi`:
+    /// after an update Explorer may still run the older menu, whose entry says so.
+    AddNow(ArchiveFormat),
     /// MOCHI Find: search the file names inside every `.mochi` archive under
     /// the given folders. Opens the Find tool in an empty window (else a new
     /// one); not a quick verb.
@@ -116,7 +121,11 @@ impl Verb {
     pub fn is_quick(self) -> bool {
         matches!(
             self,
-            Verb::ExtractHere | Verb::ExtractTo | Verb::ExtractToFolder | Verb::Add | Verb::AddNow
+            Verb::ExtractHere
+                | Verb::ExtractTo
+                | Verb::ExtractToFolder
+                | Verb::Add
+                | Verb::AddNow(_)
         )
     }
 }
@@ -129,7 +138,10 @@ impl Verb {
             "--extract-here" => Verb::ExtractHere,
             "--extract-to-folder" => Verb::ExtractToFolder,
             "--add" => Verb::Add,
-            "--add-now" => Verb::AddNow,
+            "--add-now" => Verb::AddNow(ArchiveFormat::Mochi),
+            "--add-now-zip" => Verb::AddNow(ArchiveFormat::Zip),
+            "--add-now-tar-gz" => Verb::AddNow(ArchiveFormat::TarGz),
+            "--add-now-tar-zst" => Verb::AddNow(ArchiveFormat::TarZst),
             "--find" => Verb::Find,
             _ => return None,
         })
@@ -224,7 +236,7 @@ pub fn parse<S: AsRef<OsStr>>(args: &[S], cwd: &Path) -> Result<Option<Launch>, 
                 };
                 if verb.is_some() {
                     return refuse(
-                        "only one of --open, --extract-to, --extract-here, --extract-to-folder, --add, --add-now, --find",
+                        "only one of --open, --extract-to, --extract-here, --extract-to-folder, --add, --add-now (or its -zip, -tar-gz, -tar-zst forms), --find",
                     );
                 }
                 verb = Some(v);
@@ -242,7 +254,7 @@ pub fn parse<S: AsRef<OsStr>>(args: &[S], cwd: &Path) -> Result<Option<Launch>, 
         // Find without a folder (the app-menu launcher) opens the Find tool.
         (Verb::Find, _) => Ok(Some(Launch { verb, paths })),
         (_, 0) => refuse("the command needs a path"),
-        (Verb::Add | Verb::AddNow | Verb::ExtractHere | Verb::ExtractToFolder, _) | (_, 1) => {
+        (Verb::Add | Verb::AddNow(_) | Verb::ExtractHere | Verb::ExtractToFolder, _) | (_, 1) => {
             Ok(Some(Launch { verb, paths }))
         }
         _ => refuse("one archive at a time: give a single path"),
@@ -439,7 +451,7 @@ impl Launches {
                 match item {
                     Item::ShowMain => worker.show_main(),
                     Item::Launch(Ok(mut launch))
-                        if matches!(launch.verb, Verb::AddNow | Verb::Add) =>
+                        if matches!(launch.verb, Verb::AddNow(_) | Verb::Add) =>
                     {
                         // Collect the launches of one selection into one
                         // archive: wait until none has arrived for a window.
@@ -964,8 +976,9 @@ impl Inner {
                     });
                 }
             }
-            Verb::AddNow => {
+            Verb::AddNow(format) => {
                 quick(QuickJob::Add {
+                    format,
                     paths: launch.paths,
                 });
             }
@@ -1138,7 +1151,10 @@ mod tests {
             ("--extract-here", Verb::ExtractHere),
             ("--extract-to-folder", Verb::ExtractToFolder),
             ("--add", Verb::Add),
-            ("--add-now", Verb::AddNow),
+            ("--add-now", Verb::AddNow(ArchiveFormat::Mochi)),
+            ("--add-now-zip", Verb::AddNow(ArchiveFormat::Zip)),
+            ("--add-now-tar-gz", Verb::AddNow(ArchiveFormat::TarGz)),
+            ("--add-now-tar-zst", Verb::AddNow(ArchiveFormat::TarZst)),
         ] {
             let l = parsed(&[opt, "--", &a]).unwrap().unwrap();
             assert_eq!(l.verb, verb);
@@ -1244,14 +1260,17 @@ mod tests {
         let l = parsed(&["--add", "a", "b", "c"]).unwrap().unwrap();
         assert_eq!(l.paths.len(), 3);
         let l = parsed(&["--add-now", "a", "b"]).unwrap().unwrap();
-        assert_eq!((l.verb, l.paths.len()), (Verb::AddNow, 2));
+        assert_eq!(
+            (l.verb, l.paths.len()),
+            (Verb::AddNow(ArchiveFormat::Mochi), 2)
+        );
         assert!(!Verb::Open.is_quick());
         assert!(
             Verb::Add.is_quick(),
             "Add to archive... is the compact form"
         );
         assert!(Verb::ExtractHere.is_quick() && Verb::ExtractToFolder.is_quick());
-        assert!(Verb::AddNow.is_quick());
+        assert!(Verb::AddNow(ArchiveFormat::Zip).is_quick());
     }
 
     #[test]
@@ -2166,6 +2185,16 @@ mod tests {
     }
 
     #[test]
+    fn each_add_entry_of_the_menu_starts_the_format_its_label_names() {
+        for entry in mochi_shellext::plan::NowFormat::ALL {
+            let Some(Verb::AddNow(format)) = Verb::from_option(entry.verb()) else {
+                panic!("{entry:?}")
+            };
+            assert_eq!(format.extension(), entry.extension());
+        }
+    }
+
+    #[test]
     fn add_now_launches_in_one_selection_make_one_archive() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join("trip");
@@ -2366,7 +2395,7 @@ mod tests {
             unreachable!()
         };
         assert_eq!(items, 3, "one form for the whole selection");
-        assert_eq!(name, "trip.mochi", "named like --add-now");
+        assert_eq!(name, "trip.zip", "named like --add-now, a .zip by default");
         assert!(shown.text.ends_with("trip"), "{}", shown.text);
         let prompts = compact
             .events()

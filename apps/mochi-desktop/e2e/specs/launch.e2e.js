@@ -327,6 +327,22 @@ describe("a second launch", () => {
     await closeQuickWindow(mainWindow);
   });
 
+  // Owner request 2026-12-24: the menu has an entry per format, .zip first.
+  it("the menu's Add to \"<name>.zip\" makes one ZIP of the selection at once", async () => {
+    const dir = path.join(work, "zip-trip");
+    mkdirSync(dir);
+    const files = ["a.txt", "b.txt"].map((n) => {
+      const f = path.join(dir, n);
+      writeFileSync(f, n);
+      return f;
+    });
+    expect((await secondLaunch(["--add-now-zip", "--", ...files])).code).toBe(0);
+    await switchToWindowWith("quick-result", 60_000, "Wrote 2 files");
+    expect(readdirSync(dir).sort()).toEqual(["a.txt", "b.txt", "zip-trip.zip"]);
+    expect(startsWith(path.join(dir, "zip-trip.zip"), 0x50, 0x4b)).toBe(true);
+    await closeQuickWindow(mainWindow);
+  });
+
   // Owner decision 2026-10-20: "Add to archive..." is a small WinRAR-style form in the compact
   // window, not the main window's add panel. Nothing is written until OK.
   const bytesOf = (file) => readFileSync(file);
@@ -342,17 +358,21 @@ describe("a second launch", () => {
     await switchToWindowWith("quick-form");
     await expect($('[data-testid="quick-title"]')).toHaveText(expect.stringContaining("Add note.txt to an archive"));
     // The suggested name follows the Add now rule; the folder is shown as text.
-    await expect($('[data-testid="quick-name"]')).toHaveValue("note.mochi");
+    await expect($('[data-testid="quick-name"]')).toHaveValue("note.zip");
     await expect($('[data-testid="quick-folder"]')).toHaveText(expect.stringContaining(dir));
-    await expect($('[data-testid="quick-format"]')).toHaveValue("mochi");
-    await expect($('[data-testid="quick-mochi-options"]')).toExist();
+    // .zip unless the user picks another (owner request 2026-12-24).
+    await expect($('[data-testid="quick-format"]')).toHaveValue("zip");
+    await expect($('[data-testid="quick-mochi-options"]')).not.toExist();
     expect(readdirSync(dir)).toEqual(["note.txt"]);
     // The main window did not open an add panel: the form is the whole flow.
     await browser.switchToWindow(mainWindow);
     await expect($('[data-testid="staged-item"]')).not.toExist();
     await expect($('[data-testid="write-panel"]')).not.toExist();
     await switchToWindowWith("quick-form");
-    // Another format: the extension follows, and the .mochi-only options are gone.
+    // Another format: the extension follows, and .mochi has options of its own.
+    await $('[data-testid="quick-format"]').selectByAttribute("value", "mochi");
+    await expect($('[data-testid="quick-name"]')).toHaveValue("note.mochi");
+    await expect($('[data-testid="quick-mochi-options"]')).toExist();
     await $('[data-testid="quick-format"]').selectByAttribute("value", "zip");
     await expect($('[data-testid="quick-name"]')).toHaveValue("note.zip");
     await expect($('[data-testid="quick-mochi-options"]')).not.toExist();
@@ -386,7 +406,7 @@ describe("a second launch", () => {
     await switchToWindowWith("quick-form");
     await expect($('[data-testid="quick-title"]')).toHaveText(expect.stringContaining("and 2 more"));
     expect(await browser.execute(() => document.querySelectorAll('[data-testid="quick-form"]').length)).toBe(1);
-    await expect($('[data-testid="quick-name"]')).toHaveValue("form-trip.mochi");
+    await expect($('[data-testid="quick-name"]')).toHaveValue("form-trip.zip");
     await $('[data-testid="quick-format"]').selectByAttribute("value", "tar_gz");
     await expect($('[data-testid="quick-name"]')).toHaveValue("form-trip.tar.gz");
     await $('[data-testid="quick-level"]').selectByAttribute("value", "fast");
@@ -460,14 +480,14 @@ describe("a second launch", () => {
     // The native dialog is replaced in the e2e build by this queue (README, "Sources and destinations").
     writeFileSync(process.env.MOCHI_E2E_PICK_FILE, path.join(elsewhere, "Chosen"));
     await $('[data-testid="quick-browse"]').click();
-    await browser.waitUntil(async () => (await $('[data-testid="quick-name"]').getValue()) === "Chosen.mochi", {
+    await browser.waitUntil(async () => (await $('[data-testid="quick-name"]').getValue()) === "Chosen.zip", {
       timeoutMsg: "the chosen name was not shown",
     });
     await expect($('[data-testid="quick-folder"]')).toHaveText(expect.stringContaining(elsewhere));
     await $('[data-testid="quick-ok"]').click();
     await switchToWindowWith("quick-result");
-    await expect($('[data-testid="quick-result"]')).toHaveText(expect.stringContaining("Archive created: Chosen.mochi"));
-    expect(readdirSync(elsewhere)).toEqual(["Chosen.mochi"]);
+    await expect($('[data-testid="quick-result"]')).toHaveText(expect.stringContaining("Wrote 1 file"));
+    expect(readdirSync(elsewhere)).toEqual(["Chosen.zip"]);
     expect(readdirSync(dir)).toEqual(["y.txt"]);
     await closeQuickWindow(mainWindow);
   });
@@ -536,7 +556,7 @@ describe("a second launch", () => {
     await expect($('[data-testid="foreign-meta"]')).toExist();
     expect((await secondLaunch(["--add", "--", file])).code).toBe(0);
     await switchToWindowWith("quick-form");
-    await expect($('[data-testid="quick-name"]')).toHaveValue("n.mochi");
+    await expect($('[data-testid="quick-name"]')).toHaveValue("n.zip");
     await expect($('[data-testid="quick-form"]')).toBeDisplayed();
     // The foreign browser is still what its window shows.
     await browser.switchToWindow(zipWindow);

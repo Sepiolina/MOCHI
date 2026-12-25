@@ -1,24 +1,25 @@
 //! What the menu entries say and run. Pure: no Windows types, so the rules
 //! are tested on every platform.
 //!
-//! Seven entries exist. The archive entries come first, as in WinRAR's menu, and
+//! Ten entries exist. The archive entries come first, as in WinRAR's menu, and
 //! appear only when everything selected is an archive MOCHI opens, judged by its
 //! name alone ([`is_archive`]; owner requests 2026-12-21 and 2026-12-22): "Open
 //! with MOCHI" (`--open`) and "Extract Files..." (`--extract-to`) for one
 //! archive, Extract to "<name>\" (`--extract-to-folder`) and "Extract Here"
-//! (`--extract-here`) for one or several, up to [`MAX_EXTRACT_ARCHIVES`]. "Add to archive..." and Add to "<Name>.mochi" appear for
-//! any selection. "Find in MOCHI archives" (`--find`) appears only when the
+//! (`--extract-here`) for one or several, up to [`MAX_EXTRACT_ARCHIVES`]. "Add to archive..." and one Add to
+//! "<Name>.<ext>" for each of [`NowFormat::ALL`] (.zip first, owner request
+//! 2026-12-24) appear for any selection. "Find in MOCHI archives" (`--find`) appears only when the
 //! selection contains a folder (it searches the names inside every `.mochi` under
 //! the folders, and is given only the folders), and on a folder's background
 //! (right-click on the empty space of an open folder: that folder alone, with no
 //! "Add" entries).
 //!
-//! The label of "Add to <Name>.mochi" must match the archive that
-//! `mochi-desktop --add-now` makes (`quick::add_target` in the desktop app):
+//! The labels of Add to "<Name>.<ext>" must match the archive that
+//! `mochi-desktop --add-now...` makes (`quick::add_target` in the desktop app):
 //! one item gives that item's file name without its extension (a folder keeps
 //! its whole name); several items give the name of the folder they are in; a
 //! name that cannot be found is `archive`. A name already taken becomes
-//! `<name> (2).mochi` in the app; the label cannot know that and names the
+//! `<name> (2).<ext>` in the app; the label cannot know that and names the
 //! first choice.
 
 use std::ffi::OsString;
@@ -141,19 +142,75 @@ impl Lang {
         }
     }
 
-    /// Text before and after the archive name of the second entry.
-    fn add_now_frame(self) -> (&'static str, &'static str) {
+    /// Text before the archive's file name of an Add to "<Name>.<ext>" entry (a
+    /// closing quote follows the name).
+    fn add_now_prefix(self) -> &'static str {
         match self {
-            Lang::En => ("Add to \"", ".mochi\""),
-            Lang::Th => ("เพิ่มไปยัง \"", ".mochi\""),
-            Lang::ZhCn => ("添加到 \"", ".mochi\""),
+            Lang::En => "Add to \"",
+            Lang::Th => "เพิ่มไปยัง \"",
+            Lang::ZhCn => "添加到 \"",
+        }
+    }
+}
+
+/// The format of an Add to "<Name>.<ext>" entry, which makes the archive at once.
+/// Plain `.tar`, which compresses nothing, is only in the "Add to archive..." form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NowFormat {
+    Zip,
+    Mochi,
+    TarGz,
+    TarZst,
+}
+
+impl NowFormat {
+    /// In the order the menu shows them: .zip, the default, first.
+    pub const ALL: [NowFormat; 4] = [
+        NowFormat::Zip,
+        NowFormat::Mochi,
+        NowFormat::TarGz,
+        NowFormat::TarZst,
+    ];
+
+    /// The archive's extension, with its dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            NowFormat::Zip => ".zip",
+            NowFormat::Mochi => ".mochi",
+            NowFormat::TarGz => ".tar.gz",
+            NowFormat::TarZst => ".tar.zst",
+        }
+    }
+
+    /// The verb the app is started with.
+    pub fn verb(self) -> &'static str {
+        match self {
+            NowFormat::Zip => VERB_NOW_ZIP,
+            NowFormat::Mochi => VERB_NOW,
+            NowFormat::TarGz => VERB_NOW_TAR_GZ,
+            NowFormat::TarZst => VERB_NOW_TAR_ZST,
+        }
+    }
+
+    /// The command offset in the classic menu.
+    pub fn offset(self) -> u32 {
+        match self {
+            NowFormat::Zip => CMD_NOW_ZIP,
+            NowFormat::Mochi => CMD_NOW,
+            NowFormat::TarGz => CMD_NOW_TAR_GZ,
+            NowFormat::TarZst => CMD_NOW_TAR_ZST,
         }
     }
 }
 
 /// Verbs of the entry, as the app's command line spells them (`launch.rs`).
 pub const VERB_PANEL: &str = "--add";
+/// `--add-now` alone makes a `.mochi`: after an update Explorer may still run the
+/// older DLL, whose one entry says so.
 pub const VERB_NOW: &str = "--add-now";
+pub const VERB_NOW_ZIP: &str = "--add-now-zip";
+pub const VERB_NOW_TAR_GZ: &str = "--add-now-tar-gz";
+pub const VERB_NOW_TAR_ZST: &str = "--add-now-tar-zst";
 pub const VERB_FIND: &str = "--find";
 pub const VERB_EXTRACT_FILES: &str = "--extract-to";
 pub const VERB_EXTRACT_HERE: &str = "--extract-here";
@@ -163,6 +220,9 @@ pub const VERB_OPEN: &str = "--open";
 /// Command-string verbs for `IContextMenu::GetCommandString` (not shown to users).
 pub const CANONICAL_PANEL: &str = "MochiAdd";
 pub const CANONICAL_NOW: &str = "MochiAddNow";
+pub const CANONICAL_NOW_ZIP: &str = "MochiAddNowZip";
+pub const CANONICAL_NOW_TAR_GZ: &str = "MochiAddNowTarGz";
+pub const CANONICAL_NOW_TAR_ZST: &str = "MochiAddNowTarZst";
 pub const CANONICAL_FIND: &str = "MochiFind";
 // Not "MochiExtractHere": that was a static verb on `.mochi` files (to 0.9.28).
 pub const CANONICAL_EXTRACT_FILES: &str = "MochiMenuExtractFiles";
@@ -187,8 +247,11 @@ pub const CMD_EXTRACT_FILES: u32 = 3;
 pub const CMD_EXTRACT_HERE: u32 = 4;
 pub const CMD_EXTRACT_FOLDER: u32 = 5;
 pub const CMD_OPEN: u32 = 6;
+pub const CMD_NOW_ZIP: u32 = 7;
+pub const CMD_NOW_TAR_GZ: u32 = 8;
+pub const CMD_NOW_TAR_ZST: u32 = 9;
 /// Number of ids the handler asks the shell for (the most it can use).
-pub const CMD_COUNT: u32 = 7;
+pub const CMD_COUNT: u32 = 10;
 
 /// One menu row: its command offset and its text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,21 +263,25 @@ pub struct Entry {
 /// The rows in the order they are inserted into the classic menu's "MOCHI"
 /// submenu (`shell.rs` puts one "MOCHI" entry with the icon at the top level,
 /// like the Windows 11 menu): "Add to archive..." directly followed by
-/// Add to "<Name>.mochi". No items, no rows.
+/// one Add to "<Name>.<ext>" per format. No items, no rows.
 pub fn menu_entries(items: &[Item], lang: Lang) -> Vec<Entry> {
     if items.is_empty() {
         return Vec::new();
     }
-    vec![
-        Entry {
-            offset: CMD_PANEL,
-            label: lang.panel_label().to_owned(),
-        },
-        Entry {
-            offset: CMD_NOW,
-            label: add_now_label(items, lang),
-        },
-    ]
+    let mut rows = vec![Entry {
+        offset: CMD_PANEL,
+        label: lang.panel_label().to_owned(),
+    }];
+    rows.extend(
+        NowFormat::ALL
+            .into_iter()
+            .filter(|&format| offers_now(items, format))
+            .map(|format| Entry {
+                offset: format.offset(),
+                label: add_now_label(items, format, lang),
+            }),
+    );
+    rows
 }
 
 /// Whether an item is an archive MOCHI opens, by its name alone.
@@ -311,7 +378,7 @@ pub fn find_entry(items: &[Item], lang: Lang) -> Option<Entry> {
 }
 
 /// Every row for a menu, in the order inserted: the Open and
-/// Extract rows (archives only), the two Add rows, then Find for a selection; Find
+/// Extract rows (archives only), the Add rows, then Find for a selection; Find
 /// alone on a folder's background (where "Add" would act on nothing the user selected). `items` is the selection, or the one folder.
 pub fn menu_rows(items: &[Item], lang: Lang, background: bool) -> Vec<Entry> {
     let mut rows = Vec::new();
@@ -341,7 +408,7 @@ pub fn find_paths(items: &[Item]) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The archive's name, without `.mochi`, exactly as the app chooses it.
+/// The archive's name, without its extension, exactly as the app chooses it.
 pub fn archive_stem(items: &[Item]) -> String {
     let stem = match items {
         [] => None,
@@ -363,16 +430,27 @@ pub fn archive_stem(items: &[Item]) -> String {
         .unwrap_or_else(|| "archive".to_owned())
 }
 
-/// Menu text for "Add to <Name>.mochi". `&` is doubled because a menu reads a
-/// single one as an accelerator marker.
-pub fn add_now_label(items: &[Item], lang: Lang) -> String {
-    add_now_text(items, lang, true)
+/// Whether Add to "<Name>.<ext>" is offered: not when a selected item already has
+/// that very name (on `a.zip` the entry would say Add to "a.zip" and make
+/// `a (2).zip`).
+pub fn offers_now(items: &[Item], format: NowFormat) -> bool {
+    let target = format!("{}{}", archive_stem(items), format.extension()).to_lowercase();
+    !items.iter().any(|i| {
+        i.path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().to_lowercase() == target)
+    })
 }
 
-fn add_now_text(items: &[Item], lang: Lang, classic: bool) -> String {
+/// Menu text for Add to "<Name>.<ext>". `&` is doubled because a menu reads a
+/// single one as an accelerator marker.
+pub fn add_now_label(items: &[Item], format: NowFormat, lang: Lang) -> String {
+    add_now_text(items, format, lang, true)
+}
+
+fn add_now_text(items: &[Item], format: NowFormat, lang: Lang, classic: bool) -> String {
     let shown = shown_name(&archive_stem(items), classic);
-    let (before, after) = lang.add_now_frame();
-    format!("{before}{shown}{after}")
+    format!("{}{shown}{}\"", lang.add_now_prefix(), format.extension())
 }
 
 /// A name as a label shows it: cut when long, and for the classic menu with
@@ -418,7 +496,10 @@ impl Menu {
                 Command::ExtractFolder,
                 Command::ExtractHere,
                 Command::Panel,
-                Command::Now,
+                Command::Now(NowFormat::Zip),
+                Command::Now(NowFormat::Mochi),
+                Command::Now(NowFormat::TarGz),
+                Command::Now(NowFormat::TarZst),
                 Command::Find,
             ],
             Menu::Background => &[Command::Find],
@@ -442,7 +523,7 @@ pub enum Command {
     ExtractFolder,
     ExtractHere,
     Panel,
-    Now,
+    Now(NowFormat),
     Find,
 }
 
@@ -455,14 +536,14 @@ impl Command {
             Command::ExtractFolder => VERB_EXTRACT_FOLDER,
             Command::ExtractHere => VERB_EXTRACT_HERE,
             Command::Panel => VERB_PANEL,
-            Command::Now => VERB_NOW,
+            Command::Now(format) => format.verb(),
             Command::Find => VERB_FIND,
         }
     }
 
     /// The entry's text for `items`, or `None` when it is hidden: no items,
-    /// Open or Extract on anything that is not an archive, or Find without a
-    /// folder. Windows 11 draws the text as is, so an `&` in a name is not doubled here. Add is registered only on files and
+    /// Open or Extract on anything that is not an archive, an Add that names a
+    /// selected item ([`offers_now`]), or Find without a folder. Windows 11 draws the text as is, so an `&` in a name is not doubled here. Add is registered only on files and
     /// folders, never on a folder's background, so the background (whose one
     /// item is the open folder) shows Find alone, as the classic menu does.
     pub fn title(self, items: &[Item], lang: Lang) -> Option<String> {
@@ -475,7 +556,9 @@ impl Command {
             Command::ExtractFolder => extract_folder_text(items, lang, false),
             Command::ExtractHere => extract_here_entry(items, lang).map(|e| e.label),
             Command::Panel => Some(lang.panel_label().to_owned()),
-            Command::Now => Some(add_now_text(items, lang, false)),
+            Command::Now(format) => {
+                offers_now(items, format).then(|| add_now_text(items, format, lang, false))
+            }
             Command::Find => find_entry(items, lang).map(|e| e.label),
         }
     }
@@ -527,7 +610,10 @@ mod tests {
                 Command::ExtractFolder,
                 Command::ExtractHere,
                 Command::Panel,
-                Command::Now,
+                Command::Now(NowFormat::Zip),
+                Command::Now(NowFormat::Mochi),
+                Command::Now(NowFormat::TarGz),
+                Command::Now(NowFormat::TarZst),
                 Command::Find
             ]
         );
@@ -548,10 +634,15 @@ mod tests {
         );
         // Windows 11 draws an `&` as is; the classic menu needs it doubled.
         assert_eq!(
-            Command::Now.title(&files, Lang::En).as_deref(),
-            Some("Add to \"a&b.mochi\"")
+            Command::Now(NowFormat::Zip)
+                .title(&files, Lang::En)
+                .as_deref(),
+            Some("Add to \"a&b.zip\"")
         );
-        assert_eq!(add_now_label(&files, Lang::En), "Add to \"a&&b.mochi\"");
+        assert_eq!(
+            add_now_label(&files, NowFormat::Zip, Lang::En),
+            "Add to \"a&&b.zip\""
+        );
         assert_eq!(
             Command::Find.title(&files, Lang::En),
             None,
@@ -566,9 +657,11 @@ mod tests {
             Command::Find.paths(&mixed),
             vec![PathBuf::from("/x/photos")]
         );
-        assert_eq!(Command::Now.paths(&mixed).len(), 2);
-        assert_eq!(Command::Now.verb(), VERB_NOW);
-        for c in [Command::Panel, Command::Now, Command::Find] {
+        for format in NowFormat::ALL {
+            assert_eq!(Command::Now(format).paths(&mixed).len(), 2);
+            assert_eq!(Command::Now(format).verb(), format.verb());
+        }
+        for c in Menu::Selection.commands() {
             assert_eq!(c.title(&[], Lang::En), None);
         }
     }
@@ -596,7 +689,9 @@ mod tests {
         ] {
             let one = [file(&format!("/x/{name}"))];
             let rows = labels(&one);
-            assert_eq!(rows.len(), 6, "{name}");
+            // `a.zip` is not offered Add to "a.zip", nor `a.mochi` its own name.
+            let own_name = ["a.mochi", "a.zip", "a.ZIP"].contains(&name);
+            assert_eq!(rows.len(), if own_name { 8 } else { 9 }, "{name}");
             assert_eq!(
                 rows[..5],
                 [
@@ -617,7 +712,7 @@ mod tests {
             assert_eq!(win11, rows, "{name}");
         }
         for other in ["a.txt", "a.docx", "zip", ".zip", "a.zip.txt", "a.zst"] {
-            assert_eq!(labels(&[file(&format!("/x/{other}"))]).len(), 2, "{other}");
+            assert_eq!(labels(&[file(&format!("/x/{other}"))]).len(), 5, "{other}");
         }
         // A folder named like an archive is a folder.
         assert!(!labels(&[dir("/x/a.zip")]).contains(&EXTRACT_HERE_LABEL.to_owned()));
@@ -625,10 +720,10 @@ mod tests {
         // them; one file that is no archive hides both.
         let two = [file("/x/a.zip"), file("/x/b.rar")];
         assert_eq!(labels(&two)[..2], [EXTRACT_EACH_LABEL, "Extract Here"]);
-        assert_eq!(labels(&two).len(), 4);
+        assert_eq!(labels(&two).len(), 7);
         assert_eq!(Command::ExtractFolder.paths(&two).len(), 2);
         assert_eq!(Command::ExtractHere.paths(&two).len(), 2);
-        assert_eq!(labels(&[file("/x/a.zip"), file("/x/b.txt")]).len(), 2);
+        assert_eq!(labels(&[file("/x/a.zip"), file("/x/b.txt")]).len(), 5);
         let many: Vec<Item> = (0..=MAX_EXTRACT_ARCHIVES)
             .map(|n| file(&format!("/x/{n}.zip")))
             .collect();
@@ -638,7 +733,7 @@ mod tests {
         // Never on a folder's background, and the ids fit what is asked for.
         assert!(menu_rows(&[file("/x/a.zip")], Lang::En, true).is_empty());
         assert_eq!(
-            ids_used(&menu_rows(&[file("/x/a.zip")], Lang::En, false)),
+            ids_used(&menu_rows(&[file("/x/a.7z")], Lang::En, false)),
             CMD_COUNT
         );
         assert_eq!(Command::ExtractFiles.verb(), "--extract-to");
@@ -686,14 +781,34 @@ mod tests {
     }
 
     #[test]
-    fn two_top_level_entries_adjacent_and_in_order() {
+    fn the_form_then_one_entry_per_format_with_zip_first() {
         let rows = menu_entries(&[file("/x/notes.txt")], Lang::En);
-        assert_eq!(rows.len(), 2, "Find is separate: no folder is selected");
-        assert_eq!(rows[0].offset, CMD_PANEL);
-        assert_eq!(rows[0].label, "Add to archive...");
-        assert_eq!(rows[1].offset, CMD_NOW);
-        assert_eq!(rows[1].label, "Add to \"notes.mochi\"");
+        let rows: Vec<_> = rows.iter().map(|r| (r.offset, r.label.as_str())).collect();
+        assert_eq!(
+            rows,
+            [
+                (CMD_PANEL, "Add to archive..."),
+                (CMD_NOW_ZIP, "Add to \"notes.zip\""),
+                (CMD_NOW, "Add to \"notes.mochi\""),
+                (CMD_NOW_TAR_GZ, "Add to \"notes.tar.gz\""),
+                (CMD_NOW_TAR_ZST, "Add to \"notes.tar.zst\""),
+            ]
+        );
         assert!(menu_entries(&[], Lang::En).is_empty());
+    }
+
+    #[test]
+    fn an_add_that_names_a_selected_item_is_not_offered() {
+        let offered = |items: &[Item]| NowFormat::ALL.map(|f| offers_now(items, f));
+        assert_eq!(offered(&[file("/x/a.txt")]), [true; 4]);
+        assert_eq!(offered(&[file("/x/a.ZIP")]), [false, true, true, true]);
+        assert_eq!(offered(&[file("/x/a.mochi")]), [true, false, true, true]);
+        // `a.tar.gz` gives `a.tar.zip`, `a.tar.tar.gz`: other names.
+        assert_eq!(offered(&[file("/x/a.tar.gz")]), [true; 4]);
+        // Several items: the folder's name counts.
+        let two = [file("/x/trip/a.txt"), file("/x/trip/trip.zip")];
+        assert_eq!(offered(&two), [false, true, true, true]);
+        assert_eq!(Command::Now(NowFormat::Zip).title(&two, Lang::En), None);
     }
 
     #[test]
@@ -707,7 +822,10 @@ mod tests {
         for lang in [Lang::En, Lang::Th, Lang::ZhCn] {
             let rows = menu_entries(&items, lang);
             assert_eq!(rows[0].label, lang.panel_label());
-            assert!(rows[1].label.contains("notes.mochi"), "{}", rows[1].label);
+            for (row, format) in rows[1..].iter().zip(NowFormat::ALL) {
+                let name = format!("\"notes{}\"", format.extension());
+                assert!(row.label.ends_with(&name), "{}", row.label);
+            }
         }
         assert_ne!(Lang::Th.panel_label(), PANEL_LABEL);
         assert_ne!(Lang::ZhCn.panel_label(), PANEL_LABEL);
@@ -720,7 +838,7 @@ mod tests {
             "report.final"
         );
         assert_eq!(
-            add_now_label(&[file("/x/notes.txt")], Lang::En),
+            add_now_label(&[file("/x/notes.txt")], NowFormat::Mochi, Lang::En),
             "Add to \"notes.mochi\""
         );
     }
@@ -750,11 +868,11 @@ mod tests {
     #[test]
     fn ampersand_is_doubled_and_long_names_are_cut() {
         assert_eq!(
-            add_now_label(&[file("/x/Tom & Jerry.avi")], Lang::En),
+            add_now_label(&[file("/x/Tom & Jerry.avi")], NowFormat::Mochi, Lang::En),
             "Add to \"Tom && Jerry.mochi\""
         );
         let long = "n".repeat(100);
-        let label = add_now_label(&[dir(&format!("/x/{long}"))], Lang::En);
+        let label = add_now_label(&[dir(&format!("/x/{long}"))], NowFormat::Mochi, Lang::En);
         assert_eq!(
             label.chars().count(),
             "Add to \"\".mochi".len() + MAX_LABEL_NAME
@@ -767,21 +885,34 @@ mod tests {
         let rows = |items: &[Item]| menu_rows(items, Lang::En, false);
         let labels =
             |items: &[Item]| -> Vec<String> { rows(items).into_iter().map(|r| r.label).collect() };
-        // Files only: the two Add rows, no Find.
+        // Files only: the Add rows, no Find.
         assert_eq!(
             labels(&[file("/x/a.txt"), file("/x/b.txt")]),
-            ["Add to archive...", "Add to \"x.mochi\""]
+            [
+                "Add to archive...",
+                "Add to \"x.zip\"",
+                "Add to \"x.mochi\"",
+                "Add to \"x.tar.gz\"",
+                "Add to \"x.tar.zst\""
+            ]
         );
-        // One folder: both Add rows and Find, Find last, at offset 2.
+        // One folder: the Add rows and Find, Find last, at offset 2.
         let one = rows(&[dir("/x/photos")]);
         assert_eq!(
             one.iter().map(|r| r.offset).collect::<Vec<_>>(),
-            [CMD_PANEL, CMD_NOW, CMD_FIND]
+            [
+                CMD_PANEL,
+                CMD_NOW_ZIP,
+                CMD_NOW,
+                CMD_NOW_TAR_GZ,
+                CMD_NOW_TAR_ZST,
+                CMD_FIND
+            ]
         );
-        assert_eq!(one[2].label, "Find in MOCHI archives");
+        assert_eq!(one[5].label, "Find in MOCHI archives");
         // Several folders, or folders among files, show Find once.
-        assert_eq!(rows(&[dir("/x/a"), dir("/x/b")]).len(), 3);
-        assert_eq!(rows(&[file("/x/a.txt"), dir("/x/b")]).len(), 3);
+        assert_eq!(rows(&[dir("/x/a"), dir("/x/b")]).len(), 6);
+        assert_eq!(rows(&[file("/x/a.txt"), dir("/x/b")]).len(), 6);
         // No items, no rows.
         assert!(rows(&[]).is_empty());
         assert!(find_entry(&[file("/x/a.txt")], Lang::En).is_none());
@@ -801,8 +932,8 @@ mod tests {
     #[test]
     fn ids_used_covers_the_highest_row() {
         assert_eq!(ids_used(&[]), 0);
-        assert_eq!(ids_used(&menu_rows(&[file("/x/a")], Lang::En, false)), 2);
-        assert_eq!(ids_used(&menu_rows(&[dir("/x/a")], Lang::En, false)), 3);
+        assert_eq!(ids_used(&menu_rows(&[file("/x/a")], Lang::En, false)), 10);
+        assert_eq!(ids_used(&menu_rows(&[dir("/x/a")], Lang::En, false)), 10);
         assert_eq!(ids_used(&menu_rows(&[dir("/x/a")], Lang::En, true)), 3);
         assert!(ids_used(&menu_rows(&[dir("/x/a")], Lang::En, false)) <= CMD_COUNT);
     }
@@ -842,9 +973,9 @@ mod tests {
             assert!(!label.contains('&'), "no accelerator marker");
         }
         let rows = menu_rows(&[dir("/x/d")], Lang::Th, false);
-        assert_eq!(rows[2].label, Lang::Th.find_label());
+        assert_eq!(rows[5].label, Lang::Th.find_label());
         let rows = menu_rows(&[dir("/x/d")], Lang::ZhCn, false);
-        assert_eq!(rows[2].label, Lang::ZhCn.find_label());
+        assert_eq!(rows[5].label, Lang::ZhCn.find_label());
     }
 
     #[test]

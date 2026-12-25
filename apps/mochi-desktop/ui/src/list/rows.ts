@@ -3,6 +3,11 @@ import type { KeyboardEvent, MouseEvent, PointerEvent as ReactPointerEvent } fro
 import type { DragOut } from "./dragOut";
 import type { Selection } from "./selection";
 
+/** Whether an event landed on a row's check box (`EntryCells`), when those are shown. */
+export function onRowCheck(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(".row-check") !== null;
+}
+
 /** The handlers a row of a file list shares: select, open, drag out. */
 export function rowHandlers<T extends { key: string | null }>(
   sel: Selection<T>,
@@ -14,18 +19,25 @@ export function rowHandlers<T extends { key: string | null }>(
   opensOnEnter: boolean,
 ) {
   return {
-    onClick: (e: MouseEvent) => sel.click(row, index, e),
+    // The check box adds the row or takes it away, as Ctrl with a click does.
+    onClick: (e: MouseEvent) =>
+      sel.click(row, index, onRowCheck(e.target) ? { ctrlKey: true, metaKey: false, shiftKey: e.shiftKey } : e),
     // A right-click on a row outside the selection selects it first, as in a
     // file manager. The list around the rows opens the menu.
     onContextMenu: () => sel.ensure(row, index),
-    onDoubleClick: open,
+    // Two quick clicks on the check box are two ticks, not an open.
+    onDoubleClick: (e: MouseEvent) => {
+      if (!onRowCheck(e.target)) open();
+    },
     onKeyDown: (e: KeyboardEvent) => {
       if (e.key === "Enter" && opensOnEnter) {
         e.preventDefault();
         open();
       }
     },
-    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => drag.onPointerDown(e, row),
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => {
+      if (!onRowCheck(e.target)) drag.onPointerDown(e, row);
+    },
   };
 }
 
@@ -37,7 +49,8 @@ export function listKeys(
   e: KeyboardEvent,
   handlers: { all: () => void; none: () => boolean; up: () => void; remove?: () => void },
 ) {
-  if (e.target instanceof HTMLInputElement) return;
+  // Keys typed in a text field are its own; the select-all check box has no use for these.
+  if (e.target instanceof HTMLInputElement && e.target.type !== "checkbox") return;
   if (e.key === "Escape") {
     // Only when there is a selection to drop: otherwise Escape is for whatever else listens.
     if (handlers.none()) e.preventDefault();

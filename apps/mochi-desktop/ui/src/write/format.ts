@@ -4,7 +4,7 @@
 import { t } from "../i18n";
 import type { ArchiveFormat, CompressionPreset } from "../ipc/write";
 
-/** In the order shown; `.mochi` is the default. */
+/** In the order shown. The main window starts with `.mochi`, the shell's form with ZIP. */
 export const FORMATS: readonly ArchiveFormat[] = ["mochi", "zip", "tar", "tar_gz", "tar_zst"];
 
 const EXTENSION: Record<ArchiveFormat, string> = {

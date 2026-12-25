@@ -42,23 +42,23 @@ describe("Add to archive... on a cold start", () => {
     await expect($('[data-testid="start-screen"]')).not.toExist();
     await expect($('[data-testid="toolbar-more"]')).not.toExist();
     await expect($('[data-testid="quick-title"]')).toHaveText(expect.stringContaining("and 2 more"));
-    await expect($('[data-testid="quick-name"]')).toHaveValue("trip.mochi");
+    await expect($('[data-testid="quick-name"]')).toHaveValue("trip.zip");
     await expect($('[data-testid="quick-folder"]')).toHaveText(expect.stringContaining(dir));
-    await expect($('[data-testid="quick-format"]')).toHaveValue("mochi");
+    await expect($('[data-testid="quick-format"]')).toHaveValue("zip");
     // Nothing was written to make the form.
     expect(readdirSync(dir).sort()).toEqual(["a.txt", "b.txt", "c.txt"]);
   });
 
   it("OK writes the archive in the chosen format and reports what was written", async () => {
-    await $('[data-testid="quick-format"]').selectByAttribute("value", "zip");
-    await expect($('[data-testid="quick-name"]')).toHaveValue("trip.zip");
+    await $('[data-testid="quick-format"]').selectByAttribute("value", "tar_gz");
+    await expect($('[data-testid="quick-name"]')).toHaveValue("trip.tar.gz");
     await $('[data-testid="quick-ok"]').click();
     await $('[data-testid="quick-result"]').waitForExist({ timeout: 60_000 });
     await expect($('[data-testid="quick-result"]')).toHaveText(expect.stringContaining("Wrote 3 files"));
-    const zip = path.join(dir, "trip.zip");
-    expect(existsSync(zip)).toBe(true);
-    expect(readFileSync(zip).subarray(0, 2).toString("latin1")).toBe("PK");
-    expect(existsSync(path.join(dir, "trip.mochi"))).toBe(false);
+    const made = path.join(dir, "trip.tar.gz");
+    expect(existsSync(made)).toBe(true);
+    expect(readFileSync(made).subarray(0, 2).toString("hex")).toBe("1f8b");
+    expect(existsSync(path.join(dir, "trip.zip"))).toBe(false);
     expect(readdirSync(dir).filter((n) => n.endsWith(".part"))).toEqual([]);
     const text = (await $('[data-testid="quick-result"]').getText()).toLowerCase();
     for (const word of ["backed up", "safe", "preserved", "committed"]) expect(text).not.toContain(word);

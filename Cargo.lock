@@ -2957,7 +2957,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "clap",
@@ -2974,7 +2974,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "getrandom 0.3.4",
  "mochi-format",
@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-desktop"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -3019,7 +3019,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-dragsource"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "tempfile",
  "windows 0.62.2",
@@ -3028,7 +3028,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-export"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
@@ -3041,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-foreign"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "flate2",
  "mochi-foreign",
@@ -3059,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-format"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -3074,7 +3074,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-shellext"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "windows 0.62.2",
  "windows-core 0.62.2",
@@ -3082,7 +3082,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-sys"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
@@ -3090,7 +3090,7 @@ dependencies = [
 
 [[package]]
 name = "mochi-testkit"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "cddl",

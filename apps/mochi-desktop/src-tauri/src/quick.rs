@@ -324,8 +324,10 @@ pub enum QuickJob {
         action: QuickAction,
         path: PathBuf,
     },
-    /// `--add-now`: a new `.mochi` archive at once, next to the items.
+    /// `--add-now` and its `-zip`, `-tar-gz`, `-tar-zst` forms: a new archive of
+    /// this format at once, next to the items.
     Add {
+        format: ArchiveFormat,
         paths: Vec<PathBuf>,
     },
     /// `--add`: the form first, then the archive it describes.
@@ -333,6 +335,10 @@ pub enum QuickJob {
         paths: Vec<PathBuf>,
     },
 }
+
+/// The format the Add form starts with (owner request 2026-12-24: .zip unless the
+/// user picks another).
+const FORM_FORMAT: ArchiveFormat = ArchiveFormat::Zip;
 
 /// What the form's OK sends (the webview names no path: `name` is one file
 /// name, and the folder is the one Rust holds).
@@ -935,9 +941,9 @@ impl Quick {
                 self.begin_at(size, *action, file_name_text(path), 1);
                 self.extract(main, *action, path, &token)
             }
-            QuickJob::Add { paths } => {
+            QuickJob::Add { format, paths } => {
                 self.begin_add(paths);
-                self.add(paths, &token)
+                self.add(*format, paths, &token)
             }
             QuickJob::AddDialog { paths } => match self.prompt(paths) {
                 Ok(Some(submit)) => {
@@ -994,7 +1000,7 @@ impl Quick {
                 .unwrap_or_else(|| NameText::of(b"")),
             name,
             folder: path_text(dir),
-            format: ArchiveFormat::Mochi,
+            format: FORM_FORMAT,
         }
     }
 
@@ -1015,15 +1021,13 @@ impl Quick {
         let (dir, stem) = add_target(paths)?;
         // The same naming rule as `--add-now`: next to the items, never a name
         // that exists.
-        let name = unique_name(&stem, ArchiveFormat::Mochi.extension(), &|n| {
-            exists(&dir.join(n))
-        })
-        .ok_or_else(|| {
-            invalid(format!(
-                "no free archive name for {stem} in {}",
-                dir.display()
-            ))
-        })?;
+        let name = unique_name(&stem, FORM_FORMAT.extension(), &|n| exists(&dir.join(n)))
+            .ok_or_else(|| {
+                invalid(format!(
+                    "no free archive name for {stem} in {}",
+                    dir.display()
+                ))
+            })?;
         let (tx, rx) = channel();
         let event = Self::prompt_event(paths, &dir, name);
         lock(&self.control).prompt = Some(Prompt {
@@ -1644,7 +1648,12 @@ impl Quick {
         self.extracted(action, &place, done.extract.map(|r| *r), true)
     }
 
-    fn add(&self, paths: &[PathBuf], token: &CancellationToken) -> Result<QuickEvent> {
+    fn add(
+        &self,
+        format: ArchiveFormat,
+        paths: &[PathBuf],
+        token: &CancellationToken,
+    ) -> Result<QuickEvent> {
         // A private selection: the main window's staged set is not touched.
         let staging = Arc::new(Staging::default());
         let staged = staging.add(paths);
@@ -1658,19 +1667,25 @@ impl Quick {
             ));
         }
         let (dir, stem) = add_target(paths)?;
+        staging.set_format(format);
         let services = Services {
             staging: Arc::clone(&staging),
             ..Services::default()
         };
-        let request = JobRequest::CreateArchive {
-            preset: CompressionPreset::Balanced,
-            tar_compatible: false,
-            passphrase: None,
-            recovery_percent: None,
-            delete_sources: None,
+        let level = CompressionPreset::Balanced;
+        let request = if format == ArchiveFormat::Mochi {
+            JobRequest::CreateArchive {
+                preset: level,
+                tar_compatible: false,
+                passphrase: None,
+                recovery_percent: None,
+                delete_sources: None,
+            }
+        } else {
+            JobRequest::ExportArchive { format, level }
         };
         for attempt in 1..=MAX_NAME_TRIES {
-            let target = dir.join(candidate(&stem, ".mochi", attempt));
+            let target = dir.join(candidate(&stem, format.extension(), attempt));
             if exists(&target) {
                 continue;
             }
@@ -2778,7 +2793,7 @@ mod tests {
         let before = opened(&host).len();
         let file = dir.path().join("n.txt");
         std::fs::write(&file, b"n").unwrap();
-        q.run(&QuickJob::Add { paths: vec![file] }, &Main::default());
+        q.run(&add_mochi(vec![file]), &Main::default());
         let QuickEvent::Done {
             opened_folder,
             movable,
@@ -2819,6 +2834,47 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
+    fn add_mochi(paths: Vec<PathBuf>) -> QuickJob {
+        QuickJob::Add {
+            format: ArchiveFormat::Mochi,
+            paths,
+        }
+    }
+
+    #[test]
+    fn add_now_writes_the_format_asked_for_and_never_replaces_a_file() {
+        for (format, ext, magic) in [
+            (ArchiveFormat::Zip, "zip", &b"PK\x03\x04"[..]),
+            (ArchiveFormat::TarGz, "tar.gz", &[0x1f, 0x8b]),
+            (ArchiveFormat::TarZst, "tar.zst", &[0x28, 0xb5, 0x2f, 0xfd]),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("notes.txt");
+            std::fs::write(&file, b"hello").unwrap();
+            let taken = dir.path().join(format!("notes.{ext}"));
+            std::fs::write(&taken, b"mine").unwrap();
+            let (q, _host, sink) = quick();
+            let paths = vec![file];
+            q.run(&QuickJob::Add { format, paths }, &Main::default());
+            let QuickEvent::Done {
+                name,
+                files,
+                status,
+                format: wrote,
+                ..
+            } = last(&sink)
+            else {
+                panic!("{:?}", sink.events())
+            };
+            assert_eq!(name.text, format!("notes (2).{ext}"));
+            // Never a MOCHI status for a format that is not .mochi.
+            assert_eq!((files, status, wrote), (1, None, format));
+            assert_eq!(std::fs::read(&taken).unwrap(), b"mine");
+            let bytes = std::fs::read(dir.path().join(&name.text)).unwrap();
+            assert!(bytes.starts_with(magic), "{ext}");
+        }
+    }
+
     #[test]
     fn add_creates_next_to_the_item_with_a_free_name_and_says_local_committed() {
         let dir = tempfile::tempdir().unwrap();
@@ -2827,7 +2883,7 @@ mod tests {
         let taken = dir.path().join("notes.mochi");
         std::fs::write(&taken, b"not an archive, but mine").unwrap();
         let (q, _host, sink) = quick();
-        q.run(&QuickJob::Add { paths: vec![file] }, &Main::default());
+        q.run(&add_mochi(vec![file]), &Main::default());
         let QuickEvent::Done {
             name,
             files,
@@ -2861,7 +2917,7 @@ mod tests {
         std::fs::write(&a, b"a").unwrap();
         std::fs::write(&b, b"b").unwrap();
         let (q, _host, sink) = quick();
-        q.run(&QuickJob::Add { paths: vec![a, b] }, &Main::default());
+        q.run(&add_mochi(vec![a, b]), &Main::default());
         let QuickEvent::Done { name, files, .. } = last(&sink) else {
             panic!("{:?}", sink.events())
         };
@@ -2878,9 +2934,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (q, _host, sink) = quick();
         q.run(
-            &QuickJob::Add {
-                paths: vec![dir.path().join("missing.txt")],
-            },
+            &add_mochi(vec![dir.path().join("missing.txt")]),
             &Main::default(),
         );
         assert!(matches!(last(&sink), QuickEvent::Failed { .. }));
@@ -3251,7 +3305,7 @@ mod tests {
     #[test]
     fn the_form_waits_and_writes_nothing_until_ok() {
         let (dir, paths) = two_files();
-        std::fs::write(dir.path().join("notes.mochi"), b"mine").unwrap();
+        std::fs::write(dir.path().join("notes.zip"), b"mine").unwrap();
         let (q, host, sink) = quick();
         let handle = open_form(&q, &sink, paths);
         let QuickEvent::AddPrompt {
@@ -3273,8 +3327,8 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        assert_eq!(name, format!("{folder}.mochi"));
-        assert_eq!(format, ArchiveFormat::Mochi);
+        assert_eq!(name, format!("{folder}.zip"));
+        assert_eq!(format, ArchiveFormat::Zip, "the default");
         assert!(host
             .calls
             .lock()

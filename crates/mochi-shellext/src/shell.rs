@@ -506,13 +506,16 @@ pub(crate) fn launch(verb: &str, paths: &[PathBuf]) -> Result<()> {
 
 use plan::{
     CMD_COUNT, CMD_EXTRACT_FILES, CMD_EXTRACT_FOLDER, CMD_EXTRACT_HERE, CMD_FIND, CMD_NOW,
-    CMD_OPEN, CMD_PANEL,
+    CMD_NOW_TAR_GZ, CMD_NOW_TAR_ZST, CMD_NOW_ZIP, CMD_OPEN, CMD_PANEL,
 };
 
 fn verb_for(offset: u32) -> Option<&'static str> {
     match offset {
         CMD_PANEL => Some(plan::VERB_PANEL),
         CMD_NOW => Some(plan::VERB_NOW),
+        CMD_NOW_ZIP => Some(plan::VERB_NOW_ZIP),
+        CMD_NOW_TAR_GZ => Some(plan::VERB_NOW_TAR_GZ),
+        CMD_NOW_TAR_ZST => Some(plan::VERB_NOW_TAR_ZST),
         CMD_FIND => Some(plan::VERB_FIND),
         CMD_EXTRACT_FILES => Some(plan::VERB_EXTRACT_FILES),
         CMD_EXTRACT_HERE => Some(plan::VERB_EXTRACT_HERE),
@@ -526,6 +529,9 @@ fn canonical(offset: usize) -> Option<&'static str> {
     match offset as u32 {
         CMD_PANEL => Some(plan::CANONICAL_PANEL),
         CMD_NOW => Some(plan::CANONICAL_NOW),
+        CMD_NOW_ZIP => Some(plan::CANONICAL_NOW_ZIP),
+        CMD_NOW_TAR_GZ => Some(plan::CANONICAL_NOW_TAR_GZ),
+        CMD_NOW_TAR_ZST => Some(plan::CANONICAL_NOW_TAR_ZST),
         CMD_FIND => Some(plan::CANONICAL_FIND),
         CMD_EXTRACT_FILES => Some(plan::CANONICAL_EXTRACT_FILES),
         CMD_EXTRACT_HERE => Some(plan::CANONICAL_EXTRACT_HERE),
@@ -637,6 +643,9 @@ impl IContextMenu_Impl for MochiMenu_Impl {
                 match name.to_bytes() {
                     b if b == plan::CANONICAL_PANEL.as_bytes() => CMD_PANEL,
                     b if b == plan::CANONICAL_NOW.as_bytes() => CMD_NOW,
+                    b if b == plan::CANONICAL_NOW_ZIP.as_bytes() => CMD_NOW_ZIP,
+                    b if b == plan::CANONICAL_NOW_TAR_GZ.as_bytes() => CMD_NOW_TAR_GZ,
+                    b if b == plan::CANONICAL_NOW_TAR_ZST.as_bytes() => CMD_NOW_TAR_ZST,
                     b if b == plan::CANONICAL_FIND.as_bytes() => CMD_FIND,
                     b if b == plan::CANONICAL_EXTRACT_FILES.as_bytes() => CMD_EXTRACT_FILES,
                     b if b == plan::CANONICAL_EXTRACT_HERE.as_bytes() => CMD_EXTRACT_HERE,
@@ -652,14 +661,9 @@ impl IContextMenu_Impl for MochiMenu_Impl {
             }
             // An entry that is not shown for this selection cannot be run by name.
             let en = plan::Lang::En;
-            let hidden = match offset {
-                CMD_OPEN => plan::open_entry(&items, en).is_none(),
-                CMD_EXTRACT_FILES => plan::extract_files_entry(&items, en).is_none(),
-                CMD_EXTRACT_FOLDER => plan::extract_folder_entry(&items, en).is_none(),
-                CMD_EXTRACT_HERE => plan::extract_here_entry(&items, en).is_none(),
-                _ => false,
-            };
-            if hidden {
+            let background = self.background.load(Ordering::Acquire);
+            let rows = plan::menu_rows(&items, en, background);
+            if !rows.iter().any(|r| r.offset == offset) {
                 return Err(E_INVALIDARG.into());
             }
             // Find is given the folders only; the others get the whole selection.

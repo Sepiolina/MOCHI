@@ -1,7 +1,8 @@
 //! The Windows 11 menu: one top-level `IExplorerCommand`, "MOCHI" with the
 //! app's icon, whose submenu holds the same entries as the classic
 //! `IContextMenu` in `shell.rs` (on archives Open with MOCHI, Extract Files...,
-//! Extract to "<name>\" and Extract Here; Add to archive..., Add to "<Name>.mochi",
+//! Extract to "<name>\" and Extract Here; Add to archive..., Add to "<Name>.zip" and
+//! the other formats,
 //! Find in MOCHI archives), each with the icon too, as WinRAR's does. Windows
 //! 11 would group separate entries of one package under its name anyway, but
 //! without an icon (owner request 2026-12-17).
@@ -33,7 +34,7 @@ use windows::Win32::UI::Shell::{
     ECS_HIDDEN, SIGDN_FILESYSPATH,
 };
 
-use crate::plan::{is_archive_name, Command, Item, Menu, WIN11_MENU_TITLE};
+use crate::plan::{is_archive_name, Command, Item, Menu, NowFormat, WIN11_MENU_TITLE};
 use crate::shell::{
     app_path, command_units, display_language, guard, launch, wide, LIVE_OBJECTS,
     MAX_COMMAND_UNITS, MAX_ITEMS, MAX_STAT,
@@ -49,6 +50,9 @@ pub const CLSID_WIN11_MENU_BACKGROUND: GUID =
 /// entry makes them itself).
 pub const CLSID_WIN11_PANEL: GUID = GUID::from_u128(0x91179b38_184f_47ae_a81f_cd3fef9d37fa);
 pub const CLSID_WIN11_NOW: GUID = GUID::from_u128(0x41c4b78e_65a1_46a6_bc8d_cf4db9c46123);
+pub const CLSID_WIN11_NOW_ZIP: GUID = GUID::from_u128(0xcd6fbd2e_846a_4601_a351_7db01a5fe635);
+pub const CLSID_WIN11_NOW_TAR_GZ: GUID = GUID::from_u128(0x72155ff9_4985_4604_ae9e_d3864a23748b);
+pub const CLSID_WIN11_NOW_TAR_ZST: GUID = GUID::from_u128(0xae0821f6_c980_4db6_a274_405c2d2eabd1);
 pub const CLSID_WIN11_FIND: GUID = GUID::from_u128(0x01654bb7_ff79_436d_903c_c473220c1aa6);
 pub const CLSID_WIN11_OPEN: GUID = GUID::from_u128(0x5c3e9a27_b1f4_4d08_8e65_f2097ad3c61b);
 pub const CLSID_WIN11_EXTRACT_FOLDER: GUID =
@@ -201,7 +205,10 @@ impl IExplorerCommand_Impl for ExplorerEntry_Impl {
                 Node::Leaf(Command::ExtractFiles) => CLSID_WIN11_EXTRACT_FILES,
                 Node::Leaf(Command::ExtractHere) => CLSID_WIN11_EXTRACT_HERE,
                 Node::Leaf(Command::Panel) => CLSID_WIN11_PANEL,
-                Node::Leaf(Command::Now) => CLSID_WIN11_NOW,
+                Node::Leaf(Command::Now(NowFormat::Mochi)) => CLSID_WIN11_NOW,
+                Node::Leaf(Command::Now(NowFormat::Zip)) => CLSID_WIN11_NOW_ZIP,
+                Node::Leaf(Command::Now(NowFormat::TarGz)) => CLSID_WIN11_NOW_TAR_GZ,
+                Node::Leaf(Command::Now(NowFormat::TarZst)) => CLSID_WIN11_NOW_TAR_ZST,
                 Node::Leaf(Command::Find) => CLSID_WIN11_FIND,
             })
         })
@@ -412,22 +419,28 @@ mod tests {
             let archive = dir.join(format!("b{suffix}"));
             std::fs::write(&archive, b"x").unwrap();
             let titles = shown_titles(&archive);
-            assert_eq!(titles.len(), 6, "{suffix}: {titles:?}");
+            let own_name = [".zip", ".mochi"].contains(&suffix);
+            assert_eq!(
+                titles.len(),
+                if own_name { 8 } else { 9 },
+                "{suffix}: {titles:?}"
+            );
             assert_eq!(titles[3], lang.extract_here_label(), "{suffix}");
         }
         let on_folder = shown_titles(&dir.join("photos.zip"));
         let on_text = shown_titles(&dir.join("a.txt"));
         std::fs::remove_dir_all(&dir).unwrap();
 
-        assert_eq!(on_zip.len(), 6, "{on_zip:?}");
+        assert_eq!(on_zip.len(), 8, "{on_zip:?}");
         assert_eq!(on_zip[0], lang.open_label());
         assert_eq!(on_zip[1], lang.extract_files_label());
         assert!(on_zip[2].contains("silent-wire(1)\\"), "{on_zip:?}");
         assert_eq!(on_zip[3], lang.extract_here_label());
+        // Never Add to its own name; `.mochi` is next.
         assert!(on_zip[5].contains("silent-wire(1).mochi"), "{on_zip:?}");
         // A folder, even one named like an archive, keeps Find and no Extract.
-        assert_eq!(on_folder.len(), 3, "{on_folder:?}");
-        assert_eq!(on_folder[2], lang.find_label());
-        assert_eq!(on_text.len(), 2, "{on_text:?}");
+        assert_eq!(on_folder.len(), 6, "{on_folder:?}");
+        assert_eq!(on_folder[5], lang.find_label());
+        assert_eq!(on_text.len(), 5, "{on_text:?}");
     }
 }

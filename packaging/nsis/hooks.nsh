@@ -19,8 +19,8 @@
 ;                     1. A shell extension, crates/mochi-shellext (a classic IContextMenu
 ;                        COM DLL, in-process, registered per user): on every file and
 ;                        folder, "Add to archive..." (--add) and a label that changes with
-;                        the selection, Add to "<Name>.mochi" (--add-now; <Name> is what
-;                        the app will name the archive, WinRAR style); and, when the
+;                        the selection, Add to "<Name>.zip" (--add-now-zip; also .mochi,
+;                        .tar.gz, .tar.zst; <Name> is what the app will name the archive); and, when the
 ;                        selection holds a folder, "Find in MOCHI archives" (--find, given
 ;                        the folders only; also alone on a folder's background). Registered
 ;                        as HKCU\Software\Classes\CLSID\{...}\InprocServer32 (ThreadingModel
@@ -338,7 +338,7 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  ; Explorer menu: the shell extension (Add to archive..., Add to "<Name>.mochi") on
+  ; Explorer menu: the shell extension (Add to archive..., Add to "<Name>.zip" and so on) on
   ; every file and folder, two flat verbs on .mochi files; earlier layouts removed.
   !insertmacro MochiDeleteLegacyVerbs
   !insertmacro MochiRegisterShellExt

@@ -419,25 +419,19 @@ mod tests {
             let archive = dir.join(format!("b{suffix}"));
             std::fs::write(&archive, b"x").unwrap();
             let titles = shown_titles(&archive);
-            let own_name = [".zip", ".mochi"].contains(&suffix);
-            assert_eq!(
-                titles.len(),
-                if own_name { 8 } else { 9 },
-                "{suffix}: {titles:?}"
-            );
+            assert_eq!(titles.len(), 5, "{suffix}: {titles:?}");
             assert_eq!(titles[3], lang.extract_here_label(), "{suffix}");
         }
         let on_folder = shown_titles(&dir.join("photos.zip"));
         let on_text = shown_titles(&dir.join("a.txt"));
         std::fs::remove_dir_all(&dir).unwrap();
 
-        assert_eq!(on_zip.len(), 8, "{on_zip:?}");
+        assert_eq!(on_zip.len(), 5, "{on_zip:?}");
         assert_eq!(on_zip[0], lang.open_label());
         assert_eq!(on_zip[1], lang.extract_files_label());
         assert!(on_zip[2].contains("silent-wire(1)\\"), "{on_zip:?}");
         assert_eq!(on_zip[3], lang.extract_here_label());
-        // Never Add to its own name; `.mochi` is next.
-        assert!(on_zip[5].contains("silent-wire(1).mochi"), "{on_zip:?}");
+        assert_eq!(on_zip[4], lang.panel_label());
         // A folder, even one named like an archive, keeps Find and no Extract.
         assert_eq!(on_folder.len(), 6, "{on_folder:?}");
         assert_eq!(on_folder[5], lang.find_label());

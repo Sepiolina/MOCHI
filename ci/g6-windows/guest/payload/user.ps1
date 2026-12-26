@@ -142,20 +142,14 @@ $trickyName = "$([char]0x00C4)rchive & $([char]0x00E7)o.mochi"
 $trickyName2 = "Second $([char]0x00E9) & copy.mochi"
 $InstallDir = Join-Path $env:LOCALAPPDATA 'MOCHI'
 $Prep = Get-Content "$GuestState\prep.json" -Raw | ConvertFrom-Json
-# The Explorer menu (owner decision 2026-10-20, flat: no "MOCHI" cascade). Add to archive... and
-# Add to "<Name>.mochi" on every file and folder are drawn by the shell extension DLL
-# (mochi-shellext, a classic IContextMenu handler: CLSID below, ContextMenuHandlers\MOCHI under
-# * and Directory); only .mochi files carry static verbs. Each value: option, menu text.
+# The Explorer menu: every entry is drawn by the shell extension DLL (mochi-shellext, a classic
+# IContextMenu handler: CLSID below, ContextMenuHandlers\MOCHI under *, Directory and
+# Directory\Background). .mochi files carry no static verb (they did to 1.1.0).
 $shellExtClsid = '{508772cd-d924-4b90-8b87-37fd5d593932}'
-$mochiVerbs = [ordered]@{
-  'MochiOpen'            = @('--open', 'Open with MOCHI')
-  'MochiExtractToFolder' = @('--extract-to-folder', 'Extract to a new folder')
-}
-# Callers keep their item ids; this maps them to the static verb key, or (the DLL's entries,
-# which have no registry command) to the option the DLL passes.
-$itemVerbKey = @{ '10Open' = 'MochiOpen'; '30ExtractToFolder' = 'MochiExtractToFolder' }
-$dllOptions = @{ '20ExtractHere' = '--extract-here'; '40Add' = '--add-now'; '50AddPanel' = '--add' }
-$legacyMenuKeys = @('SystemFileAssociations\.mochi\shell\MochiExtractHere', 'SystemFileAssociations\.mochi\shell\MochiMenu', '*\shell\MochiMenu', 'Directory\shell\MochiMenu',
+# Callers' item ids, and the option the DLL passes for each.
+$dllOptions = @{ '10Open' = '--open'; '20ExtractHere' = '--extract-here'; '30ExtractToFolder' = '--extract-to-folder'; '40Add' = '--add-now'; '50AddPanel' = '--add' }
+$legacyMenuKeys = @('SystemFileAssociations\.mochi\shell\MochiOpen', 'SystemFileAssociations\.mochi\shell\MochiExtractToFolder',
+                    'SystemFileAssociations\.mochi\shell\MochiExtractHere', 'SystemFileAssociations\.mochi\shell\MochiMenu', '*\shell\MochiMenu', 'Directory\shell\MochiMenu',
                     '*\shell\MochiAdd', 'Directory\shell\MochiAdd')
 $foreignExts = 'zip', '7z', 'rar', 'tar', 'tgz', 'gz'
 $classesRoot = [Microsoft.Win32.Registry]::ClassesRoot
@@ -273,22 +267,14 @@ function Get-UiaText([int]$hwnd, [int]$timeoutSec = 60) {
 }
 function Get-DirSnapshot([string]$dir) { @(Get-ChildItem $dir -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName + '|' + $(if ($_.PSIsContainer) { 'd' } else { $_.Length }) } | Sort-Object) }
 
-# One menu entry, started the way Explorer (or the DLL) starts it. A .mochi verb: its registered
-# command with %1 replaced by the path. Add to archive... / Add to "<Name>.mochi": the DLL runs
-# "<app>" --add|--add-now -- PATH... in ONE process (it cannot be right-clicked on a Server guest),
+# One menu entry, started the way Explorer (the DLL) starts it: the DLL runs
+# "<app>" --<verb> -- PATH... in ONE process (it cannot be right-clicked on a Server guest),
 # so this does the same with the same arguments. `$path` may be several paths.
 # `$wait` seconds for a window, then the UI text. Returns what was seen and what changed on disk.
 $script:uiaNotes = New-Object System.Collections.Generic.List[string]
 function Start-MenuEntry([string[]]$path, [string]$class, [string]$item) {
-  if ($dllOptions.ContainsKey($item)) {
-    $argList = @($dllOptions[$item], '--') + @($path | ForEach-Object { '"' + $_ + '"' })
-    Start-Process -FilePath (Get-AppExe).FullName -ArgumentList $argList
-    return
-  }
-  $cmd = Get-ClassDefault $classesRoot "$class\shell\$($itemVerbKey[$item])\command"
-  if (-not $cmd) { Fail "no command registered for $class / $item" }
-  $line = $cmd.Replace('%1', $path[0])
-  Start-Process -FilePath (Get-AppExe).FullName -ArgumentList ($line.Substring($line.IndexOf('" ') + 2))
+  $argList = @($dllOptions[$item], '--') + @($path | ForEach-Object { '"' + $_ + '"' })
+  Start-Process -FilePath (Get-AppExe).FullName -ArgumentList $argList
 }
 function Invoke-MenuEntry([string]$path, [string]$class, [string]$item, [string]$expectText, [int]$settle = 6) {
   Stop-App
@@ -359,20 +345,6 @@ function Assert-Registrations([bool]$foreign) {
     if (-not $q -or $q -ne $exe) { Fail "AssocQueryString(.mochi) is '$q', expected $exe" }
     $notes += 'AssocQueryString resolves .mochi to the installed app'
   }
-  # Flat static verbs on .mochi files (no cascade).
-  $mochiShell = 'SystemFileAssociations\.mochi\shell'
-  foreach ($v in $mochiVerbs.Keys) {
-    $k = "$mochiShell\$v"
-    $text = Get-ClassDefault $classesRoot $k
-    if ($text -ne $mochiVerbs[$v][1]) { Fail "entry $k has menu text '$text', expected '$($mochiVerbs[$v][1])'" }
-    $cmd = Get-ClassDefault $classesRoot "$k\command"
-    $expect = '"' + $exe + '" ' + $mochiVerbs[$v][0] + ' -- "%1"'
-    if ($cmd -ne $expect) { Fail "entry $k runs '$cmd', expected '$expect'" }
-    if ($cmd -match 'passphrase|password') { Fail "entry $k puts a secret option on the command line" }
-  }
-  $sk = $userClasses.OpenSubKey("Software\Classes\$mochiShell")
-  try { $names = @($sk.GetSubKeyNames()) } finally { $sk.Close() }
-  if ($names.Count -ne $mochiVerbs.Count) { Fail ".mochi has verbs [$($names -join ', ')], expected [$($mochiVerbs.Keys -join ', ')]" }
   # The shell extension: a versioned DLL next to the app, an in-process COM server, and the
   # context-menu handler under * and Directory, all per user.
   $dlls = @(Get-ChildItem $InstallDir -Filter 'mochi-shellext-*.dll' -ErrorAction SilentlyContinue)
@@ -386,7 +358,7 @@ function Assert-Registrations([bool]$foreign) {
   foreach ($old in $legacyMenuKeys) {
     if ($userClasses.OpenSubKey("Software\Classes\$old")) { Fail "old menu key still registered: $old" }
   }
-  $notes += "3 flat .mochi verbs with expected text and commands; shell extension $($dlls[0].Name) registered for *, Directory and Directory\Background; no MochiMenu cascade"
+  $notes += "no static .mochi verbs; shell extension $($dlls[0].Name) registered for *, Directory and Directory\Background; no older menu"
   $notes -join '; '
 }
 
@@ -424,7 +396,7 @@ function Main {
     if ($sm.Count -eq 0) { Fail 'no .lnk under the per-user or common Start Menu\Programs resolves to the installed app' }
     ($sm | ForEach-Object { $_.Link }) -join '; '
   }
-  Check 'A-ASSOC-VERBS' '.mochi association, the flat .mochi verbs and the Explorer shell extension are registered (as Windows sees them)' { Assert-Registrations $false }
+  Check 'A-ASSOC-VERBS' '.mochi association and the Explorer shell extension are registered (as Windows sees them)' { Assert-Registrations $false }
   Check 'A-FOREIGN-OFF' 'The foreign-format "Open with" opt-in is off after a silent install' {
     $notes = @()
     foreach ($x in $foreignExts) {
@@ -496,7 +468,7 @@ function Main {
 
   $regBeforeB = Scan-Registry
   Check 'B-INSTALL' 'Silent install with /ASSOCIATE_FOREIGN' { Install-Mochi @('/S', '/ASSOCIATE_FOREIGN') }
-  Check 'B-ASSOC-VERBS' '.mochi association, the flat .mochi verbs and the Explorer shell extension are registered again' { Assert-Registrations $true }
+  Check 'B-ASSOC-VERBS' '.mochi association and the Explorer shell extension are registered again' { Assert-Registrations $true }
   Check 'B-FOREIGN-ON' 'The opt-in adds MOCHI under "Open with" for ZIP, 7z, RAR, TAR, TGZ, GZ and takes over no default' {
     $exe = (Get-AppExe).FullName
     foreach ($x in $foreignExts) {

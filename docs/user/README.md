@@ -32,12 +32,12 @@ with "Open with MOCHI", "Extract Files...", which asks in a small window where a
 (an archive with several files or folders at its top level gets a new folder named after it, so they are not scattered);
 Extract to "<name>\" extracts into a new folder named after the archive. If the archive holds only a folder of
 that same name, the folder is not made twice, one inside the other. With several archives selected,
-"Extract Here" extracts each of them, and "Extract each archive to separate folder" gives each its own new folder. An encrypted archive asks for its password. On a `.mochi` file it has "Open with MOCHI" and
-"Extract to a new folder". On any file or folder you choose what to compress into: Add to "<name>.zip",
+"Extract Here" extracts each of them, and "Extract each archive to separate folder" gives each its own new folder. An encrypted archive asks for its password. "Add to archive..." comes last.
+On other files and folders, or a mix of them with archives, you choose what to compress into: Add to "<name>.zip",
 ".mochi", ".tar.gz" or ".tar.zst" makes that archive at once, and "Add to archive..." asks first for the name,
 the format (ZIP unless you pick another; plain tar is there too), the compression level and, for `.mochi`, a
 password or repair data. A ZIP or tar file has none of what a `.mochi` archive adds (versions, recorded hashes
-to check it by, encryption, repair data). "Extract Here", "Extract to a new folder" and the Add to "<name>..." entries work at once in
+to check it by, encryption, repair data). "Extract Here", Extract to "<name>\" and the Add to "<name>..." entries work at once in
 a small window (each job in a window of its own, so several can run side by side; closing
 one stops only its job) and never overwrite: if a name in the way exists, nothing is written and the
 extract plan opens in the main window; a new archive is named for the item (or the folder)

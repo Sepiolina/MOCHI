@@ -6,9 +6,11 @@
 //! name alone ([`is_archive`]; owner requests 2026-12-21 and 2026-12-22): "Open
 //! with MOCHI" (`--open`) and "Extract Files..." (`--extract-to`) for one
 //! archive, Extract to "<name>\" (`--extract-to-folder`) and "Extract Here"
-//! (`--extract-here`) for one or several, up to [`MAX_EXTRACT_ARCHIVES`]. "Add to archive..." and one Add to
-//! "<Name>.<ext>" for each of [`NowFormat::ALL`] (.zip first, owner request
-//! 2026-12-24) appear for any selection. "Find in MOCHI archives" (`--find`) appears only when the
+//! (`--extract-here`) for one or several, up to [`MAX_EXTRACT_ARCHIVES`]. "Add to archive..." appears for any
+//! selection, and one Add to "<Name>.<ext>" for each of [`NowFormat::ALL`] (.zip
+//! first, owner request 2026-12-24) unless only archives are selected: those are
+//! opened and extracted, seldom packed again, and the form still can (owner
+//! request 2026-12-25). "Find in MOCHI archives" (`--find`) appears only when the
 //! selection contains a folder (it searches the names inside every `.mochi` under
 //! the folders, and is given only the folders), and on a folder's background
 //! (right-click on the empty space of an open folder: that folder alone, with no
@@ -227,7 +229,7 @@ pub const CANONICAL_FIND: &str = "MochiFind";
 // Not "MochiExtractHere": that was a static verb on `.mochi` files (to 0.9.28).
 pub const CANONICAL_EXTRACT_FILES: &str = "MochiMenuExtractFiles";
 pub const CANONICAL_EXTRACT_HERE: &str = "MochiMenuExtractHere";
-// Not "MochiExtractToFolder" or "MochiOpen": those are static verbs on `.mochi` files.
+// Not "MochiExtractToFolder" or "MochiOpen": static verbs on `.mochi` files (to 1.1.0).
 pub const CANONICAL_EXTRACT_FOLDER: &str = "MochiMenuExtractToFolder";
 pub const CANONICAL_OPEN: &str = "MochiMenuOpen";
 
@@ -430,10 +432,14 @@ pub fn archive_stem(items: &[Item]) -> String {
         .unwrap_or_else(|| "archive".to_owned())
 }
 
-/// Whether Add to "<Name>.<ext>" is offered: not when a selected item already has
-/// that very name (on `a.zip` the entry would say Add to "a.zip" and make
-/// `a (2).zip`).
+/// Whether Add to "<Name>.<ext>" is offered: not when only archives are selected
+/// (however many), nor when a selected item already has that very name (on `a.txt`
+/// and `trip.zip` in the folder `trip` the entry would say Add to "trip.zip" and
+/// make `trip (2).zip`).
 pub fn offers_now(items: &[Item], format: NowFormat) -> bool {
+    if items.iter().all(is_archive) {
+        return false;
+    }
     let target = format!("{}{}", archive_stem(items), format.extension()).to_lowercase();
     !items.iter().any(|i| {
         i.path
@@ -542,8 +548,8 @@ impl Command {
     }
 
     /// The entry's text for `items`, or `None` when it is hidden: no items,
-    /// Open or Extract on anything that is not an archive, an Add that names a
-    /// selected item ([`offers_now`]), or Find without a folder. Windows 11 draws the text as is, so an `&` in a name is not doubled here. Add is registered only on files and
+    /// Open or Extract on anything that is not an archive, an Add in a format
+    /// that does not apply ([`offers_now`]), or Find without a folder. Windows 11 draws the text as is, so an `&` in a name is not doubled here. Add is registered only on files and
     /// folders, never on a folder's background, so the background (whose one
     /// item is the open folder) shows Find alone, as the classic menu does.
     pub fn title(self, items: &[Item], lang: Lang) -> Option<String> {
@@ -689,11 +695,8 @@ mod tests {
         ] {
             let one = [file(&format!("/x/{name}"))];
             let rows = labels(&one);
-            // `a.zip` is not offered Add to "a.zip", nor `a.mochi` its own name.
-            let own_name = ["a.mochi", "a.zip", "a.ZIP"].contains(&name);
-            assert_eq!(rows.len(), if own_name { 8 } else { 9 }, "{name}");
             assert_eq!(
-                rows[..5],
+                rows,
                 [
                     "Open with MOCHI",
                     "Extract Files...",
@@ -719,8 +722,10 @@ mod tests {
         // Several archives: each to its own folder, or Extract Here, for all of
         // them; one file that is no archive hides both.
         let two = [file("/x/a.zip"), file("/x/b.rar")];
-        assert_eq!(labels(&two)[..2], [EXTRACT_EACH_LABEL, "Extract Here"]);
-        assert_eq!(labels(&two).len(), 7);
+        assert_eq!(
+            labels(&two),
+            [EXTRACT_EACH_LABEL, "Extract Here", "Add to archive..."]
+        );
         assert_eq!(Command::ExtractFolder.paths(&two).len(), 2);
         assert_eq!(Command::ExtractHere.paths(&two).len(), 2);
         assert_eq!(labels(&[file("/x/a.zip"), file("/x/b.txt")]).len(), 5);
@@ -729,11 +734,12 @@ mod tests {
             .collect();
         assert!(extract_here_entry(&many, Lang::En).is_none());
         assert!(extract_folder_entry(&many, Lang::En).is_none());
+        assert_eq!(labels(&many), ["Add to archive..."]);
         assert!(extract_here_entry(&many[1..], Lang::En).is_some());
         // Never on a folder's background, and the ids fit what is asked for.
         assert!(menu_rows(&[file("/x/a.zip")], Lang::En, true).is_empty());
         assert_eq!(
-            ids_used(&menu_rows(&[file("/x/a.7z")], Lang::En, false)),
+            ids_used(&menu_rows(&[file("/x/a.txt")], Lang::En, false)),
             CMD_COUNT
         );
         assert_eq!(Command::ExtractFiles.verb(), "--extract-to");
@@ -798,13 +804,14 @@ mod tests {
     }
 
     #[test]
-    fn an_add_that_names_a_selected_item_is_not_offered() {
+    fn a_format_is_not_offered_for_archives_alone_or_for_a_name_that_is_selected() {
         let offered = |items: &[Item]| NowFormat::ALL.map(|f| offers_now(items, f));
         assert_eq!(offered(&[file("/x/a.txt")]), [true; 4]);
-        assert_eq!(offered(&[file("/x/a.ZIP")]), [false, true, true, true]);
-        assert_eq!(offered(&[file("/x/a.mochi")]), [true, false, true, true]);
-        // `a.tar.gz` gives `a.tar.zip`, `a.tar.tar.gz`: other names.
-        assert_eq!(offered(&[file("/x/a.tar.gz")]), [true; 4]);
+        assert_eq!(offered(&[dir("/x/a.zip")]), [true; 4], "a folder");
+        assert_eq!(offered(&[file("/x/a.ZIP")]), [false; 4]);
+        assert_eq!(offered(&[file("/x/a.zip"), file("/x/b.gz")]), [false; 4]);
+        // An archive among other files is packed with them.
+        assert_eq!(offered(&[file("/x/a.zip"), file("/x/b.txt")]), [true; 4]);
         // Several items: the folder's name counts.
         let two = [file("/x/trip/a.txt"), file("/x/trip/trip.zip")];
         assert_eq!(offered(&two), [false, true, true, true]);

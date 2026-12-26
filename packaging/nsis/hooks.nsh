@@ -15,8 +15,8 @@
 ;   Explorer menu  flat, no "MOCHI" cascade (owner decision 2026-10-20, amending the
 ;                   cascade of 2026-10-16), in the classic context menu, which Windows 11
 ;                   shows under "Show more options" (the top-level Windows 11 menu is the
-;                   signed sparse package below, "Windows 11 menu"). Two parts:
-;                     1. A shell extension, crates/mochi-shellext (a classic IContextMenu
+;                   signed sparse package below, "Windows 11 menu"):
+;                        a shell extension, crates/mochi-shellext (a classic IContextMenu
 ;                        COM DLL, in-process, registered per user): on every file and
 ;                        folder, "Add to archive..." (--add) and a label that changes with
 ;                        the selection, Add to "<Name>.zip" (--add-now-zip; also .mochi,
@@ -28,15 +28,16 @@
 ;                        and "Directory\Background".
 ;                        The DLL starts the app with the paths of the whole selection in
 ;                        ONE process; it parses nothing and writes nothing itself.
-;                     2. Two static verbs on .mochi files only (flat, next to the above):
-;                        Open with MOCHI / Extract to a new folder, one
-;                        process per item as before.
+;                        It draws every entry. The flat static verbs on .mochi files (Open
+;                        with MOCHI, Extract to a new folder; to 1.1.0) repeated what the
+;                        MOCHI entry holds and are removed (owner request 2026-12-25).
 ;                   The app parses and validates every argument in Rust
 ;                   (src-tauri/src/launch.rs). A path is never joined into a shell string;
 ;                   "--" ends the options so that a file named like an option stays a
 ;                   path. No command line carries a passphrase.
 ;                   (Earlier versions registered four flat verbs, then the cascade
-;                   "MochiMenu"; both are removed on install and uninstall.)
+;                   "MochiMenu", then flat verbs on .mochi files; all are removed on
+;                   install and uninstall.)
 ;   Windows 11     The same entries at the TOP level of the Windows 11 menu (owner
 ;     menu         decision 2026-12-17, O10 amendment): a signed sparse package,
 ;                   mochi-menu.msix, registers the IExplorerCommand classes of the same DLL
@@ -103,13 +104,6 @@
 !define MOCHI_SHELLEXT_CLSID "{508772cd-d924-4b90-8b87-37fd5d593932}"
 !define MOCHI_SHELLEXT_DLL "mochi-shellext-${VERSION}.dll"
 
-; One static verb: its key under the given Classes path, the menu text, the argument.
-!macro MochiWriteItem SHELLKEY ITEM LABEL OPTION
-  WriteRegStr HKCU "${MOCHI_CLASSES}\${SHELLKEY}\shell\${ITEM}" "" "${LABEL}"
-  WriteRegStr HKCU "${MOCHI_CLASSES}\${SHELLKEY}\shell\${ITEM}" "Icon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
-  WriteRegStr HKCU "${MOCHI_CLASSES}\${SHELLKEY}\shell\${ITEM}\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" ${OPTION} -- $\"%1$\""
-!macroend
-
 !macro MochiDeleteVerb SHELLKEY VERB
   DeleteRegKey HKCU "${MOCHI_CLASSES}\${SHELLKEY}\shell\${VERB}"
   DeleteRegKey /ifempty HKCU "${MOCHI_CLASSES}\${SHELLKEY}\shell"
@@ -117,9 +111,12 @@
 
 ; What earlier versions registered and the current one does not: the four flat verbs
 ; of 0.1.0 on every file and folder, the cascade "MochiMenu" of 0.9.x, and the flat
-; "Extract here" on .mochi files (to 0.9.28; the shell extension draws "Extract Here").
+; "Extract here" (to 0.9.28), "Open with MOCHI" and "Extract to a new folder" (to 1.1.0) on
+; .mochi files: the shell extension draws those entries.
 !macro MochiDeleteLegacyVerbs
   !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiExtractHere"
+  !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiOpen"
+  !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiExtractToFolder"
   !insertmacro MochiDeleteVerb "*" "MochiAdd"
   !insertmacro MochiDeleteVerb "Directory" "MochiAdd"
   !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiMenu"
@@ -339,11 +336,11 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   ; Explorer menu: the shell extension (Add to archive..., Add to "<Name>.zip" and so on) on
-  ; every file and folder, two flat verbs on .mochi files; earlier layouts removed.
+  ; every file and folder; earlier layouts and their static verbs removed.
   !insertmacro MochiDeleteLegacyVerbs
   !insertmacro MochiRegisterShellExt
-  !insertmacro MochiWriteItem "SystemFileAssociations\.mochi" "MochiOpen" "Open with ${PRODUCTNAME}" "--open"
-  !insertmacro MochiWriteItem "SystemFileAssociations\.mochi" "MochiExtractToFolder" "Extract to a new folder" "--extract-to-folder"
+  DeleteRegKey /ifempty HKCU "${MOCHI_CLASSES}\SystemFileAssociations\.mochi"
+  DeleteRegKey /ifempty HKCU "${MOCHI_CLASSES}\SystemFileAssociations"
   ; Older versions of the DLL (locked ones are renamed aside and deleted at restart).
   !insertmacro MochiSweepShellExt "${MOCHI_SHELLEXT_DLL}"
   ; The Windows 11 top-level menu (Windows 11 only; a failure leaves the classic menu).
@@ -391,8 +388,6 @@
 !macro NSIS_HOOK_POSTUNINSTALL
   !insertmacro MochiDeleteLegacyVerbs
   !insertmacro MochiUnregisterShellExt
-  !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiOpen"
-  !insertmacro MochiDeleteVerb "SystemFileAssociations\.mochi" "MochiExtractToFolder"
   DeleteRegKey /ifempty HKCU "${MOCHI_CLASSES}\SystemFileAssociations\.mochi"
   ; The DLL itself (Tauri's uninstaller cannot delete it while Explorer has it loaded).
   !insertmacro MochiSweepShellExt ""
